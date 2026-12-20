@@ -1,4 +1,4 @@
-# eben-m10-android13 — E人E本 M10（1r1b-m10）Android 13 移植准出包
+# eben-m10-android13 — E人E本 M10（1r1b-m10）Android 13 移植准出包（最终完整版）
 
 E人E本 M10 平板（板型 `1r1b-m10` / 产品 `rk3399_t`，Rockchip RK3399，Android 13，Linux 5.10.157+）的 Android 13 移植准出资料仓库。
 
@@ -11,10 +11,10 @@ E人E本 M10 平板（板型 `1r1b-m10` / 产品 `rk3399_t`，Rockchip RK3399，
 - 支持网卡清单、当前功能/验收状态、已知限制、构建与刷机指南、测试记录；
 - 最终固件的路径、大小、MD5/分区 MD5 与关键模块校验值。
 
-> **最终完整固件**（不放入 Git，体积约 1.7GB）：
+> **最终完整版固件（2026-12-20 21:28 全量构建）**（不放入 Git，体积约 1.7GB）：
 > `/home/steven/update_final_1r1b-m10.img`
-> 大小：`1773003224` 字节；**MD5：`d67f5c8e6872e0ade1a6f60570c35800`**
-> 源文件：`rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-193028.img`；构建日志：`build/build_dec20o.log.gz`
+> 大小：`1773003224` 字节；**MD5：`9dba9540174406d94f1f8f9460a5e088`**
+> 源文件：`rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-212802.img`；构建日志：`build/build_final.log.gz`
 > 详见 [`docs/08-版本与固件校验.md`](docs/08-版本与固件校验.md) 与 [`firmware/MD5SUMS.txt`](firmware/MD5SUMS.txt)。
 
 ## 1. 目录结构
@@ -52,7 +52,7 @@ eben-m10-android13/
 │   └── external-modules/             三个新增外部模块完整源码（rtl8188eu/rtl8821cu/rtk_btusb）
 ├── build/
 │   ├── build_full_firmware.sh        全量构建脚本
-│   └── build_dec20o.log.gz           最终全量构建日志
+│   └── build_final.log.gz           最终全量构建日志
 └── firmware/
     ├── MD5SUMS.txt / SHA256SUMS.txt  固件分区/模块校验值
     ├── firmware-size.txt             最终整包大小
@@ -76,7 +76,7 @@ eben-m10-android13/
 **现在方案**：
 
 - `init.insmod.cfg` 开机同时预加载 `8188eu.ko` 与 `8821cu.ko`；两张 Realtek 卡各自 USB ID 不同，内核 USB 核心会按当前插入的卡自动绑定，创建 `wlan0`。
-- 新增 `wifi_hotplug.sh` 守护服务（`init.rockchip.rc`，`sys.boot_completed=1` 启动）：检测 VID:PID，模块缺失自动 `insmod`；读取 `settings get global wifi_on` 判断用户意图（`0` 表示用户手动关闭，不打扰；网卡拔出导致的框架自动关闭仍保持 `wifi_on=1`），需要时自动 `svc wifi enable` 并每 4 秒持续重试，直到 `Wifi is enabled` 且 `ClientModeManager` 恢复。
+- `wifi_hotplug.sh` 守护服务已迁入 `rk3399_t` 私有目录（`rk3399_t.mk` 拷贝到 `/vendor/bin/`），service 在 `device/rockchip/rk3399/init.rk3399.rc` 并带 `ro.product.device=rk3399_t` guard、`seclabel u:r:wifi_hotplug:s0`（`sepolicy_vendor/wifi_hotplug.te` + `file_contexts`，permissive），不再改动公共 `init.rockchip.rc`/`rootdir.mk`。脚本在 `sys.boot_completed=1` 启动：检测 VID:PID，模块缺失自动 `insmod`；读取 `settings get global wifi_on` 判断用户意图（`0` 表示用户手动关闭，不打扰；网卡拔出导致的框架自动关闭仍保持 `wifi_on=1`），需要时自动 `svc wifi enable` 并每 4 秒持续重试，直到 `Wifi is enabled` 且 `ClientModeManager` 恢复。
 - `rk_wifi_ctrl.cpp` 每次重新扫描当前 USB 芯片，不再永久缓存；`ro.product.wifi.default=RTL8821CU` 保证开机无卡时也选择 Realtek HAL。
 - 实测：模拟拔出/插回（unbind/bind）自动重新启用 WiFi 并扫描成功；模拟换卡（unload/自动重载 `8821cu.ko`）自动恢复 WiFi 并扫描成功；用户手动关 WiFi 后保持关闭不打扰；实机物理拔插 RTL8821CU ↔ RTL8188EU/U 盘时观察到自动绑定、自动恢复；两模块同时加载无冲突。
 - 两张实物网卡交叉换卡复测步骤见 `docs/09-测试与验证记录.md` 5.2 节（最终整包刷入后建议再确认一次）。
@@ -93,7 +93,7 @@ eben-m10-android13/
 - **相机**：后摄 IMX258（4096×3072 JPEG）、前摄 GC2375H（1600×1200，正立/亮度正常）、前后摄切换；provider SIGPIPE 修复；相机 App 打开/拍照正常。
 - **闪光灯/手电筒**：I2C4 `0x63` LED 驱动 IC + `gpio2_6` 使能脚；下拉快捷手电筒可用，用户确认物理灯亮；相机内闪光拍照待最终肉眼确认。
 - **电池/充电/指示灯**：RK818 充电/电量；满电 dsoc=100（不再卡 81%）；USB SDP 850mA；充电 RGB 灯且拔线即灭；手动/自动电池校准逻辑。
-- **USB**：micro-USB ADB 息屏不掉线；USB-A host0 按原厂 7.1 供电，拔掉 TTL 线后 U 盘/鼠标正常（用户确认）。
+- **USB**：micro-USB ADB 息屏不掉线；开机状态下 micro-USB 物理拔插后自动重新枚举并恢复 adb（`&u2phy0_otg { rockchip,dis-u2-susphy; }` 禁止 OTG idle 挂起 PHY；临时 `usb_hotplug` 已删除）；USB-A host0 按原厂 7.1 供电，拔掉 TTL 线后 U 盘/鼠标正常（用户确认）。
 - **系统**：默认简体中文 + Asia/Shanghai 时区；长按电源菜单；振动 HAL；CPU/GPU 下限优化（60Hz 面板上限，流畅度仍受 GPU 限制）。
 - **无线**：RTL8188EU 2.4G WiFi、RTL8821CU WiFi+蓝牙、USB 网卡热插拔/换卡自动恢复。
 

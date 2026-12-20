@@ -393,3 +393,24 @@ index 9ddb4d8196..3c84c6e79e 100644
  	ret = uclass_get_device_by_phandle(UCLASS_PANEL_BACKLIGHT, dev,
  					   "backlight", &priv->backlight);
  	if (ret && ret != -ENOENT) {
+diff --git a/u-boot/tools/images/battery_0.bmp b/u-boot/tools/images/battery_0.bmp
+index e05e4f6424..2af9a8fdee 100644
+Binary files a/u-boot/tools/images/battery_0.bmp and b/u-boot/tools/images/battery_0.bmp differ
+diff --git a/u-boot/tools/images/battery_1.bmp b/u-boot/tools/images/battery_1.bmp
+index 2afa093274..2d7db451e9 100644
+Binary files a/u-boot/tools/images/battery_1.bmp and b/u-boot/tools/images/battery_1.bmp differ
+diff --git a/u-boot/tools/images/battery_2.bmp b/u-boot/tools/images/battery_2.bmp
+index 04937645d7..7f55b5bcc7 100644
+Binary files a/u-boot/tools/images/battery_2.bmp and b/u-boot/tools/images/battery_2.bmp differ
+diff --git a/u-boot/tools/images/battery_3.bmp b/u-boot/tools/images/battery_3.bmp
+index 335e12ee03..25b7ac9a2f 100644
+Binary files a/u-boot/tools/images/battery_3.bmp and b/u-boot/tools/images/battery_3.bmp differ
+diff --git a/u-boot/tools/images/battery_4.bmp b/u-boot/tools/images/battery_4.bmp
+index 372c0beb60..2943a56462 100644
+Binary files a/u-boot/tools/images/battery_4.bmp and b/u-boot/tools/images/battery_4.bmp differ
+diff --git a/u-boot/tools/images/battery_5.bmp b/u-boot/tools/images/battery_5.bmp
+index 02245b63aa..7acaec66fc 100644
+Binary files a/u-boot/tools/images/battery_5.bmp and b/u-boot/tools/images/battery_5.bmp differ
+diff --git a/u-boot/tools/images/battery_fail.bmp b/u-boot/tools/images/battery_fail.bmp
+index 81d90642f9..18c6efd92d 100644
+Binary files a/u-boot/tools/images/battery_fail.bmp and b/u-boot/tools/images/battery_fail.bmp differ

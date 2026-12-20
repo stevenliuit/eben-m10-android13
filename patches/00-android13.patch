@@ -63,38 +63,11 @@ index 8bbb41c717..477d941953 100644
 +
 +on boot
 +    start recovery_backlight
-diff --git a/device/rockchip/common/rootdir/init.rockchip.rc b/device/rockchip/common/rootdir/init.rockchip.rc
-index b12941e5ec..31dcb0e4a5 100755
---- a/device/rockchip/common/rootdir/init.rockchip.rc
-+++ b/device/rockchip/common/rootdir/init.rockchip.rc
-@@ -116,3 +116,14 @@ service gpsd  /system/bin/glgps -c /system/etc/gps/gpsconfig.xml
- service getbootmode /system/bin/getbootmode.sh
-     disabled
-     oneshot
-+
-+# 1r1b-m10: USB WiFi adapter hotplug / auto re-enable helper
-+service wifi_hotplug /system/bin/sh /vendor/bin/wifi_hotplug.sh
-+    class main
-+    user root
-+    group root system
-+    disabled
-+
-+on property:sys.boot_completed=1
-+    start wifi_hotplug
-+
 diff --git a/device/rockchip/common/rootdir/rootdir.mk b/device/rockchip/common/rootdir/rootdir.mk
-index 5099df6a65..b628da4951 100644
+index 5099df6a65..3c666e46ff 100644
 --- a/device/rockchip/common/rootdir/rootdir.mk
 +++ b/device/rockchip/common/rootdir/rootdir.mk
-@@ -22,6 +22,7 @@ PRODUCT_COPY_FILES += \
-     $(ROCKCHIP_ROOT_DIR_PATH)/init.tune_io.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.tune_io.rc \
-     $(ROCKCHIP_ROOT_DIR_PATH)/init.insmod.cfg:$(TARGET_COPY_OUT_VENDOR)/etc/init.insmod.cfg \
-     $(ROCKCHIP_ROOT_DIR_PATH)/init.insmod.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.insmod.sh \
-+    $(ROCKCHIP_ROOT_DIR_PATH)/wifi_hotplug.sh:$(TARGET_COPY_OUT_VENDOR)/bin/wifi_hotplug.sh \
-     $(ROCKCHIP_ROOT_DIR_PATH)/init.rk30board.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_BOARD_HARDWARE).rc \
-     $(ROCKCHIP_ROOT_DIR_PATH)/init.rk30board.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_BOARD_HARDWARE).usb.rc \
-     $(ROCKCHIP_ROOT_DIR_PATH)/init.recovery.rk30board.rc:recovery/root/init.recovery.$(TARGET_BOARD_HARDWARE).rc \
-@@ -35,3 +36,6 @@ ifneq (,$(filter userdebug eng,$(TARGET_BUILD_VARIANT)))
+@@ -35,3 +35,6 @@ ifneq (,$(filter userdebug eng,$(TARGET_BUILD_VARIANT)))
  PRODUCT_DEFAULT_PROPERTY_OVERRIDES += \
      persist.dbg.keep_debugfs_mounted=1
  endif
@@ -137,7 +110,7 @@ index b346d84014..666082ecef 100755
  PRODUCT_PACKAGES += \
      librkisp_aec \
 diff --git a/device/rockchip/rk3399/init.rk3399.rc b/device/rockchip/rk3399/init.rk3399.rc
-index 57184e9c52..6b5cbdb286 100755
+index 57184e9c52..16cd69b3c3 100755
 --- a/device/rockchip/rk3399/init.rk3399.rc
 +++ b/device/rockchip/rk3399/init.rk3399.rc
 @@ -14,6 +14,10 @@ on property:sys.boot_completed=1
@@ -151,6 +124,21 @@ index 57184e9c52..6b5cbdb286 100755
  on charger
      chown root system /sys/class/devfreq/ff9a0000.gpu/governor
      chmod 0664 /sys/class/devfreq/ff9a0000.gpu/governor
+@@ -67,3 +71,14 @@ on early-init
+     write /sys/devices/system/cpu/cpufreq/policy0/scaling_governor performance
+     write /sys/devices/system/cpu/cpufreq/policy4/scaling_governor performance
+     write /sys/class/devfreq/dmc/governor performance
++
++# 1r1b-m10 only: USB WiFi adapter hotplug / auto re-enable helper.
++service wifi_hotplug /system/bin/sh /vendor/bin/wifi_hotplug.sh
++    class main
++    user root
++    group root system
++    seclabel u:r:wifi_hotplug:s0
++    disabled
++
++on property:sys.boot_completed=1 && property:ro.product.device=rk3399_t
++    start wifi_hotplug
 diff --git a/device/rockchip/rk3399/rk3399_t/overlay/frameworks/base/core/res/res/values/config.xml b/device/rockchip/rk3399/rk3399_t/overlay/frameworks/base/core/res/res/values/config.xml
 index 5309c3b6e8..8289b74af1 100755
 --- a/device/rockchip/rk3399/rk3399_t/overlay/frameworks/base/core/res/res/values/config.xml
@@ -171,10 +159,10 @@ index 5309c3b6e8..8289b74af1 100755
      <!-- Array of light sensor LUX values to define our levels for auto backlight brightness support.
           The N entries of this array define N + 1 control points as follows:
 diff --git a/device/rockchip/rk3399/rk3399_t/rk3399_t.mk b/device/rockchip/rk3399/rk3399_t/rk3399_t.mk
-index cd87ada915..b608434429 100755
+index cd87ada915..8ae289a36f 100755
 --- a/device/rockchip/rk3399/rk3399_t/rk3399_t.mk
 +++ b/device/rockchip/rk3399/rk3399_t/rk3399_t.mk
-@@ -45,4 +45,35 @@ PRODUCT_COPY_FILES += vendor/rockchip/common/phone/etc/spn-conf.xml:system/etc/s
+@@ -45,4 +45,39 @@ PRODUCT_COPY_FILES += vendor/rockchip/common/phone/etc/spn-conf.xml:system/etc/s
  PRODUCT_PROPERTY_OVERRIDES += \
      ro.product.version = 1.0.0 \
      ro.product.ota.host = 192.168.1.1:8888 \
@@ -211,6 +199,19 @@ index cd87ada915..b608434429 100755
 +    persist.sys.timezone=Asia/Shanghai \
 +    ro.product.default_timezone=Asia/Shanghai \
 +    ro.product.wifi.default=RTL8821CU
++
++# 1r1b-m10: USB WiFi adapter hotplug / auto re-enable helper
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/wifi_hotplug.sh:$(TARGET_COPY_OUT_VENDOR)/bin/wifi_hotplug.sh
+diff --git a/device/rockchip/rk3399/sepolicy_vendor/file_contexts b/device/rockchip/rk3399/sepolicy_vendor/file_contexts
+index e75794bdd7..77cfa5290f 100644
+--- a/device/rockchip/rk3399/sepolicy_vendor/file_contexts
++++ b/device/rockchip/rk3399/sepolicy_vendor/file_contexts
+@@ -1,3 +1,4 @@
+ /vendor/lib(64)?/hw/vulkan.rk3399.so                                            u:object_r:same_process_hal_file:s0
+ /vendor/lib(64)?/hw/android.hardware.graphics.mapper@4.0-impl-midgard.so        u:object_r:same_process_hal_file:s0
+ /vendor/lib(64)?/hw/android.hardware.graphics.allocator@4.0-impl-midgard.so     u:object_r:same_process_hal_file:s0
++/vendor/bin/wifi_hotplug\.sh u:object_r:wifi_hotplug_exec:s0
 diff --git a/external/camera_engine_rkaiq/hal_interface2.0/interface/settings_processor.cpp b/external/camera_engine_rkaiq/hal_interface2.0/interface/settings_processor.cpp
 index d52dac4c8c..cc039efbb2 100644
 --- a/external/camera_engine_rkaiq/hal_interface2.0/interface/settings_processor.cpp

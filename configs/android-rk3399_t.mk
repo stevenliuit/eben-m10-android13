@@ -77,3 +77,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
     persist.sys.timezone=Asia/Shanghai \
     ro.product.default_timezone=Asia/Shanghai \
     ro.product.wifi.default=RTL8821CU
+
+# 1r1b-m10: USB WiFi adapter hotplug / auto re-enable helper
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/wifi_hotplug.sh:$(TARGET_COPY_OUT_VENDOR)/bin/wifi_hotplug.sh

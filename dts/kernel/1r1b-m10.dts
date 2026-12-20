@@ -851,6 +851,14 @@
 
 	u2phy0_otg: otg-port {
 		status = "okay";
+		/*
+		 * 1r1b-m10: the OTG state machine calls power_off() when no cable
+		 * is attached, which asserts the PHY suspend bit.  With the PHY
+		 * suspended the UTMI bvalid status no longer updates, so the next
+		 * cable insertion is not seen and the PC cannot enumerate the
+		 * device until reboot.  Keep the PHY out of auto-suspend.
+		 */
+		rockchip,dis-u2-susphy;
 	};
 
 	u2phy0_host: host-port {

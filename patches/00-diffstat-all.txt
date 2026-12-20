@@ -2,14 +2,14 @@
  device/rockchip/common/modules/make_boot.mk        |   9 +
  device/rockchip/common/rootdir/init.insmod.cfg     |   3 +
  .../common/rootdir/init.recovery.rk30board.rc      |   9 +
- device/rockchip/common/rootdir/init.rockchip.rc    |  11 +
- device/rockchip/common/rootdir/rootdir.mk          |   4 +
+ device/rockchip/common/rootdir/rootdir.mk          |   3 +
  device/rockchip/common/rootdir/ueventd.rockchip.rc |   1 +
  device/rockchip/rk3399/BoardConfig.mk              |   2 +-
  device/rockchip/rk3399/device.mk                   |   3 +-
- device/rockchip/rk3399/init.rk3399.rc              |   4 +
+ device/rockchip/rk3399/init.rk3399.rc              |  15 +
  .../frameworks/base/core/res/res/values/config.xml |   8 +-
- device/rockchip/rk3399/rk3399_t/rk3399_t.mk        |  33 +-
+ device/rockchip/rk3399/rk3399_t/rk3399_t.mk        |  37 +-
+ .../rockchip/rk3399/sepolicy_vendor/file_contexts  |   1 +
  .../interface/settings_processor.cpp               |  15 +-
  .../ipc_server/socket_server.cpp                   |   7 +-
  external/wifi_driver/Makefile                      |   8 +
@@ -73,4 +73,4 @@
  u-boot/tools/images/battery_5.bmp                  | Bin 6196 -> 55078 bytes
  u-boot/tools/images/battery_fail.bmp               | Bin 6680 -> 55078 bytes
  vendor/rockchip/common/apps/apps.mk                |  10 -
- 75 files changed, 1697 insertions(+), 314 deletions(-)
+ 75 files changed, 1701 insertions(+), 314 deletions(-)

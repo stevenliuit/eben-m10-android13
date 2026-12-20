@@ -116,14 +116,3 @@ service gpsd  /system/bin/glgps -c /system/etc/gps/gpsconfig.xml
 service getbootmode /system/bin/getbootmode.sh
     disabled
     oneshot
-
-# 1r1b-m10: USB WiFi adapter hotplug / auto re-enable helper
-service wifi_hotplug /system/bin/sh /vendor/bin/wifi_hotplug.sh
-    class main
-    user root
-    group root system
-    disabled
-
-on property:sys.boot_completed=1
-    start wifi_hotplug
-

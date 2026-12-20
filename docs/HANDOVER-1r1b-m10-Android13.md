@@ -5,49 +5,45 @@
 > 给接手修复的 AI / 工程师。内容包含：环境与构建方法、已修复项（怎么改的）、
 > 排查过程与结论、**尚未修复的问题 + 排查思路和经验**、参考材料。
 >
-> **最新状态（2026-12-20 晚，权威总览见下方「0. 交付状态总览」，接手先读第 0 节）**：
+> **最新状态（2026-12-20 21:28，权威总览见下方「0. 交付状态总览」，接手先读第 0 节）**：
 > 最新完整固件 **`/home/steven/update_final_1r1b-m10.img`**
-> （MD5 `d67f5c8e6872e0ade1a6f60570c35800`，1,773,003,224 字节；
-> 源 `rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-193028.img`）。
-> 本轮（12-20）已解决并实机确认：
-> - **相机 App 打开不再崩溃**（provider `SIGPIPE` 修复 + 闪光灯时间戳 compat ioctl）；
-> - **USB 大口（host0）连电脑充电时可正常识别 U 盘/鼠标**（对齐原厂 7.1 fdt + 良好 micro-USB 线；拔掉 TTL 串口线后不闪）； 
-> - **屏幕闪烁真因已确认**：TTL/串口线与 micro-USB 同时接电脑形成地环路，拔掉 TTL 后不闪（8.29）；
-> - **Recovery 切换时 logo 结尾闪白线已解决**：recovery 保留 `pwm_bl.quiescent=1` 并由 recovery init 在界面就绪后开背光（8.31）；
-> - **USB 无线网卡 RTL8821CU（0bda:c820，WiFi+蓝牙）已可用**（8.32/8.33）；
-> - **USB WiFi RTL8188EU（0bda:8179，单频 2.4G 纯 WiFi）已支持**（8.35）；
-> - **USB 无线网卡热插拔/换卡已支持**：`8188eu.ko`/`8821cu.ko` 同时预加载，`wifi_hotplug.sh` 守护服务在插入/换卡后自动加载缺失模块并持续恢复 WiFi（用户手动关闭 WiFi 时不打扰），`rk_wifi_ctrl.cpp` 实时扫描芯片不再永久缓存（8.37）。
+> （MD5 `9dba9540174406d94f1f8f9460a5e088`，1,773,003,224 字节；
+> 源 `rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-212802.img`）。
+> 本轮（12-20 晚）最终修复：
+> - **开机状态下 micro-USB 拔插后电脑不再识别已根治**：`&u2phy0_otg` 增加 `rockchip,dis-u2-susphy;` 禁止 OTG idle 挂起 PHY；实测物理拔插首次 + 连续 2 次复测均自动重新枚举并恢复 adb；临时 `usb_hotplug` 脚本/服务/拷贝规则已彻底删除（8.39）；
+> - **`wifi_hotplug` 迁移到 `rk3399_t` 私有目录并新增 SELinux 专用域 `wifi_hotplug`**：service 移入 `device/rockchip/rk3399/init.rk3399.rc` 并带 `ro.product.device=rk3399_t` guard，`seclabel u:r:wifi_hotplug:s0`（permissive）；`init.rockchip.rc`/`rootdir.mk` 中公共路径改动已撤销（8.40）；
+> - 此前 12-20 已解决并实机确认：相机 App 打开不再崩溃（provider `SIGPIPE` + 闪光灯时间戳 compat ioctl，8.24）；USB 大口（host0）连电脑充电时可正常识别 U 盘/鼠标（TTL 串口地环路确认，拔掉 TTL 线 + 良好 micro-USB 线，8.29）；屏幕闪烁真因为 TTL 串口线与 micro-USB 同接电脑地环路（8.29）；Recovery 切换白线修复（`pwm_bl.quiescent=1` + `recovery_backlight.sh`，8.31）；USB 无线网卡 RTL8821CU WiFi+蓝牙（8.32/8.33）与 RTL8188EU 2.4G WiFi（8.35）；USB 网卡热插拔/换卡自动恢复（8.37）。
 > 此前已修复并验证：默认中文+中国时区、充电指示灯（拔线即灭）、手电筒/闪光灯（I2C 驱动+使能脚）、灯光 HAL、U-Boot 音量键、电池 dsoc。
 
 ---
 
-## 0. 交付状态总览（2026-12-20 17:42 更新；接手 AI 先读这一节）
+## 0. 交付状态总览（2026-12-20 21:28 更新；接手 AI 先读这一节）
 
 > 本节是截至 2026-12-20 的最新状态汇总，**以此为准**。第 3–7 节是历史修复记录，
 > 其中部分“未修/未验证”的描述已被第 8 节或本节更新（旧标题处已加注说明）。
 
 ### 0.1 最新交付固件（服务器）
 - 路径：`/home/steven/update_final_1r1b-m10.img`
-- 大小：`1,773,003,224` 字节；**MD5 `d67f5c8e6872e0ade1a6f60570c35800`**
-- 源文件：`rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-193028.img`（构建完成 2026年 12月 20日 星期日 19:30:37 CST）
+- 大小：`1,773,003,224` 字节；**MD5 `9dba9540174406d94f1f8f9460a5e088`**
+- 源文件：`rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-212802.img`（构建完成 2026年 12月 20日 星期日 21:28:02 CST，打包完成 21:28:11 CST）
 - 分区校验：
-  - `boot.img` MD5 `ceb2ee1863e8c3bacad1ab10046aaeec`（内核 5.10.157+；含此前全部内核改动 + `btusb.ignore_realtek=1` cmdline）
-  - `recovery.img` MD5 `00761504736dcd28877ecb4812a326ec`（保留 `pwm_bl.quiescent=1` + `recovery_backlight` 服务）
-  - `resource.img` MD5 `b96ca7e62853a83c88bd368198eaf6fa`
+  - `boot.img` MD5 `0bcb50bf106b9c19d49fdfd11683eeb9`（内核 5.10.157+；含全部内核改动 + `btusb.ignore_realtek=1` cmdline；DTB 含 `&u2phy0_otg { rockchip,dis-u2-susphy; }`）
+  - `recovery.img` MD5 `26b0611ad3b0293ea5739ec23c610d2d`（保留 `pwm_bl.quiescent=1` + `recovery_backlight` 服务）
+  - `resource.img` MD5 `cc0737cbbe4760a7a8a01ce36d191bec`
   - `uboot.img` MD5 `0f4a7d9560a390c4ccbffc678b50ebbe`（U-Boot DTS 对齐原厂）
-  - `super.img` MD5 `860aa48e0e0782db07a2a1841bc67805`（含 `8188eu.ko`、`8821cu.ko`、`rtk_btusb.ko`、新 `librkwifi-ctrl.so`、`wifi_hotplug.sh`、`init.insmod.cfg`、ueventd 规则等）
-- 本次为加入 USB 网卡热插拔/换卡支持的最终全量构建（日志 `/home/steven/build_dec20o.log`）；此前 18:28 版 MD5 为 `cecb7e1164f5ff5af94b2667e0118b79`。
+  - `super.img` MD5 `6fc8265c5ea14107df62d4a2e0179cdd`（含 `8188eu.ko`、`8821cu.ko`、`rtk_btusb.ko`、新 `librkwifi-ctrl.so`、`wifi_hotplug.sh`、`init.insmod.cfg`、ueventd 规则；`wifi_hotplug` 服务在 `init.rk3399.rc` + 专用 SELinux 域；无 `usb_hotplug`）
+- 关键模块：`8188eu.ko` 3,013,144 字节 MD5 `984b357fb01f90dccbf8839e2960ff08`；`8821cu.ko` 3,892,224 字节 MD5 `1db61c2fbfdd7284b0f198643174b765`；`rtk_btusb.ko` 108,656 字节 MD5 `49830cd288fd0c9f9dfa78d491a14ae0`；`wifi_hotplug.sh` 3,207 字节 MD5 `6ec8053e94afb0d43ff47143b9b520da`。详见 `docs/08-版本与固件校验.md`、`firmware/MD5SUMS.txt`。
+- 本次为 USB 物理拔插 PHY 根治 + `wifi_hotplug` 迁移/SELinux 的最终全量构建（日志服务器 `/home/steven/build_final4.log`，资料包内 `build/build_final.log.gz`）；此前 19:48 版 MD5 为 `4cd2dfae739c64d161d9761fb35ecdd3`。
 - 全量构建脚本：`/home/steven/build_full_firmware.sh`（已含 `rtl8821cu`、`rtl8188eu`、`rtk_btusb` 模块构建步骤）。
-- 产品范围：改动仅针对 `rk3399_t`（`1r1b-m10`）及共享文件中的新增支持；`cm01-rk3399` 不启用 `BOARD_RTK_BTUSB`/`btusb.ignore_realtek=1`/`BOARD_PWM_BL_QUIESCENT`/`ro.product.wifi.default` 等。
+- 产品范围：改动仅针对 `rk3399_t`（`1r1b-m10`）；共享文件改动均通过产品开关/属性/默认关闭参数隔离，`cm01-rk3399` 不启用 `BOARD_RTK_BTUSB`/`btusb.ignore_realtek=1`/`BOARD_PWM_BL_QUIESCENT`/`ro.product.wifi.default` 等；`wifi_hotplug` 脚本与服务已迁入 `rk3399_t` 专属路径/guard，新增 SELinux 类型仅针对该脚本文件。
 
-### 0.2 设备当前状态（2026-12-20 18:29 实测）
-- adb serial：`2f57e3e5f9d2e06`（每次操作前先 `adb devices` 确认；重启后需 `adb root`）
-- 当前测试状态：设备运行 17:42 构建的 `boot.img`（`c187b661b7a6634857c1f0a0c331d7ee`，与 18:28 版内核源码相同）+ overlay 注入 18:28 构建的 `8188eu.ko`；18:28 最终整包（`boot` `e21c7d…`、`super` `70ab11…`）可直接整包刷入。
-- 当前插入的 USB 网卡：**Realtek 0bda:8179 “802.11n NIC” = RTL8188EU 单频 2.4G 纯 WiFi 网卡**；`8188eu.ko` 已自动加载，`wlan0` 存在（MAC `10:a4:be:97:4d:b2`），WiFi 已启用，`cmd wifi list-scan-results` 可列出多个 2.4GHz AP。
-- 之前的 RTL8821CU combo 网卡（0bda:c820）：`8821cu` WiFi + `rtk_btusb` 蓝牙已支持并由用户确认正常工作（见 8.32/8.33）。
-- Recovery：音量- + 开机键进入时 logo 结尾不再闪白线，Recovery 菜单约 1 秒后正常亮起显示（用户确认）。
-- 显示/USB 大口：拔掉 TTL 串口线后，连电脑 + 外接 U 盘/鼠标不再闪屏，U 盘/鼠标正常（8.29）。
-- 电池满电 `capacity=100/Full`；充电灯、手电筒/闪光灯、相机预览/拍照正常（见 0.3）。
+### 0.2 设备当前状态（2026-12-20 21:28 后实测）
+- adb serial：`2f57e3e5f9d2e06`（每次操作前先 `adb devices` 确认；重启后需 `adb root`）。
+- **当前是 overlay 测试环境，尚未刷入 21:28 最终整包**：`/system`、`/vendor`、`/product`、`/system_ext`、`/vendor_dlkm`、`/odm` 等由 `/mnt/scratch/overlay/*/upper` overlay 挂载（测试时用于注入 `wifi_hotplug.sh`、`init.rk3399.rc` 等）；reboot 即恢复原分区内容，最终状态需以整包刷入后为准。
+- 内核/DTB：`uname -a` 为 `5.10.157+ #143 SMP PREEMPT Sun Dec 20 17:39:10 CST 2026`（本次只改 DTB，`Image` 未变）；已刷入含 PHY 修复的 `boot.img`，live DTB `/proc/device-tree/syscon@ff770000/usb2-phy@e450/otg-port/rockchip,dis-u2-susphy` 存在。
+- **USB 物理拔插实测**：首次实测 + 连续 2 次复测（`/data/local/tmp/usb_replug.log`）均 `extcon USB 1→0` → `dwc3 device disconnect` / `udc=not attached`，插回后 `dwc3 device reset` → `USB_STATE=CONNECTED/CONFIGURED`，adb 自动恢复；无重启、无 `usb_hotplug` 服务。
+- **`wifi_hotplug` 当前运行态**：overlay 中 init service 临时改为 `seclabel u:r:autosync:s0`（用于确认启动机制），`init.svc.wifi_hotplug=running`，进程 PID 约 1265；源码/最终整包中为 `seclabel u:r:wifi_hotplug:s0`。当前设备加载的 `/sys/fs/selinux/policy` 是 overlay 挂载前加载的旧策略，不含 `wifi_hotplug` 类型，因此最终 SELinux 标签需刷入 21:28 整包（清掉 scratch/overlay）后验证；最终 vendor CIL 已静态确认含 `(type wifi_hotplug)`、`(typepermissive wifi_hotplug)`、`(typetransition init_33_0 wifi_hotplug_exec process wifi_hotplug)`。
+- 当前/此前已测功能：RTL8821CU WiFi+蓝牙、RTL8188EU 2.4G WiFi、网卡热插拔/换卡（8.32~8.37）；相机 App/拍照、手电筒/闪光灯、充电灯、Recovery 无白线、USB 大口拔掉 TTL 后正常（8.24/8.29/8.31）；电池满电 `capacity=100/Full`。
 
 ### 0.3 已修复且已验证（可视为完成）
 
@@ -74,6 +70,8 @@
 | 引导 | Recovery 切换白线/闪横线 | `make_boot.mk` 恢复 recovery cmdline 的 `pwm_bl.quiescent=1`；新增 `recovery_backlight.sh` + recovery init 服务在 UI 就绪后开背光（8.31） | 用户确认：白线没了、菜单正常显示 |
 | 无线 | USB WiFi RTL8821CU（0bda:c820） | 新增 `external/wifi_driver/rtl8821cu`（Realtek 8821CU USB 驱动）并自动打入 vendor_dlkm；`rk_wifi_ctrl.cpp` 增加 RTL8821CU 识别/模块/Realtek HAL（8.32） | 用户确认 WiFi 能搜到热点；系统 `Wifi is enabled` + 扫描结果正常 |
 | 无线 | USB 蓝牙 RTL8821C（同网卡） | 新增 `external/rtk_btusb` 内核模块（5.10 适配、ioctl 对齐、GET_USB_INFO copy_to_user）；主line `btusb` 增加 `ignore_realtek` 参数，本机 cmdline 设 `btusb.ignore_realtek=1`；`init.insmod.cfg` 加载 `rtk_btusb.ko`（8.33） | 用户确认蓝牙能正常打开并搜到设备；`dumpsys bluetooth_manager` state ON |
+| USB | 开机状态下 micro-USB 拔插后电脑不再识别 | `&u2phy0_otg` 增加 `rockchip,dis-u2-susphy;` 禁止 OTG idle 挂起 PHY，使 UTMI `bvalid` 持续可检测 VBUS；删除临时 `usb_hotplug` 脚本/服务/拷贝规则（8.39） | 物理拔插首次 + 连续 2 次复测均自动重新枚举并恢复 adb，无重启；`/data/local/tmp/usb_replug.log` |
+| 无线 | `wifi_hotplug` 共享路径 / SELinux 隔离 | 脚本迁入 `device/rockchip/rk3399/rk3399_t/`，service 移入 `init.rk3399.rc` 并加 `ro.product.device=rk3399_t` guard；新增 `sepolicy_vendor/wifi_hotplug.te` + `file_contexts`，service `seclabel u:r:wifi_hotplug:s0`（permissive）；撤销 common 改动（8.40） | overlay 验证服务启动机制（临时 `autosync` 标签）；最终 vendor CIL 静态确认；21:28 整包刷入后 `ps -AZ` 复测最终标签 |
 
 
 ### 0.4 已修复但待用户确认 / 待复测
@@ -95,6 +93,8 @@
 - **Recovery 切换白线**：recovery 保留 `pwm_bl.quiescent=1`，由 recovery init 等服务就绪后打开背光（8.31；用户确认“白线没了，菜单正常显示”）。
 - **USB 无线网卡 1：RTL8821CU（0bda:c820，WiFi+蓝牙）**：新增 `8821cu` WiFi 驱动 + 芯片识别（8.32）；新增 `rtk_btusb` + `libbt-vendor-realtek` 蓝牙方案（8.33）；用户确认 WiFi 搜到热点、蓝牙可打开并搜到设备。
 - **USB 无线网卡 2：RTL8188EU（0bda:8179，单频 2.4G 纯 WiFi）**：新增 `8188eu.ko` 并适配 5.10/clang（8.35）；系统自动加载并扫描到多个 2.4G 热点。
+- **开机状态下 USB 拔插不识别**：根因为 OTG idle 时 PHY 被挂起无法检测重新插入；`&u2phy0_otg` 加 `rockchip,dis-u2-susphy;` 后实测拔插自动恢复，临时 `usb_hotplug` workaround 已删除（8.39）。
+- **`wifi_hotplug` 产品隔离与 SELinux**：脚本/服务迁到 `rk3399_t` 私有路径与 `init.rk3399.rc`，新增 `u:r:wifi_hotplug:s0` 专用 permissive 域及文件上下文（8.40）。
 
 ### 0.6 未实测 / 已知限制
 - **GPS**：未实测（4.4）。`/dev/ttyS3` 存在、GNSS 服务运行；需室外定位并看 `logcat -b all | grep -i gnss` 是否有 NMEA。
@@ -105,24 +105,12 @@
 - **`cm01-rk3399`**：不得破坏；新产品级配置只加在 `rk3399_t`。如果修改了共享文件，需要在提交说明和下一版验证中注明。
 
 ### 0.7 给下一个 AI 的最短行动顺序
-1. 读第 0 节 + 8.20～8.23；连接服务器（`steven@<build-server>:2022`，密码 `<redacted>`）与设备（`adb -s 2f57e3e5f9d2e06 root`）。
-2. 确认最终固件（`/home/steven/update_final_1r1b-m10.img`，MD5 `d67f5c8e6872e0ade1a6f60570c35800`）；重新出完整包直接跑 `/home/steven/build_full_firmware.sh`。
-3. 主攻 0.5 / 8.22 的 USB 大口供电问题（先做“拔掉充电器后强制 EXTCON_USB_VBUS_EN=1”的验证）。
-4. 相机 App 的 `vendor.camera-provider-2-4` 崩溃（signal 13）待修；修好后验证拍照闪光灯（驱动已支持写 0x8f）。
-5. 找用户逐项确认 0.4 剩余体验项（录音、震动、logo/斜纹、清数据首启时区、断电池重接校准）。
-6. 每次修复后：更新本文件（8.24+），跑 `/home/steven/build_full_firmware.sh`，记录 MD5/大小/分区 MD5。
-
-**常用验证命令（adb root 后）**
-```bash
-getprop persist.sys.locale; getprop persist.sys.timezone; getprop ro.product.default_timezone; date
-cat /sys/class/power_supply/battery/capacity; cat /sys/class/power_supply/battery/status
-dumpsys lights | grep Light
-for l in led_r led_g led_b; do echo $l=$(cat /sys/class/leds/$l/brightness); done
-dmesg | grep -E "dsoc|battery full"
-cat /proc/version
-```
-- 手电筒软件链路：点 QS 手电筒，logcat 看 `Torch for camera id 0 turned on`，`cat /sys/kernel/debug/gpio | grep -E "flash-en|flash-trigger"` 应为 `out hi`；再点回 OFF 为 `out lo`。
-- 音量键：关机后「音量+ + 开机」→ Loader；「音量- + 开机」→ Recovery；不按键正常开机。
+1. 读第 0 节 + 8.38~8.41；服务器 `steven@<build-server>:2022`，密码 `<redacted>`，设备 `adb -s 2f57e3e5f9d2e06 root`。
+2. 最终固件 `/home/steven/update_final_1r1b-m10.img`（MD5 `9dba9540174406d94f1f8f9460a5e088`）；重出完整包直接运行 `/home/steven/build_full_firmware.sh`。
+3. **先用 RKDevTool 刷入 21:28 最终整包**（含新 boot/recovery/super）；刷前/刷后清除 `/mnt/scratch` 测试 overlay（或刷入新动态分区后删除 `/mnt/scratch/overlay` 并重启），确认 `mount | grep overlay` 无测试 overlay。
+4. 刷后验证：开机状态下 micro-USB 拔插后电脑自动重新识别；`wifi_hotplug` 进程 `ps -AZ` 为 `u:r:wifi_hotplug:s0` 且 `init.svc.wifi_hotplug=running`；插入/换卡 RTL8188EU/RTL8821CU 自动恢复 WiFi；相机/闪光灯/充电灯/Recovery 白线保持不变。
+5. 找用户逐项确认剩余体验项：相机内闪光拍照、录音、震动震感、关机充电动画/1% 图标、清数据首启中文/时区、断电池重接校准。
+6. 每次修复后：更新本文件（8.42+），重新全量打包并记录 MD5/大小/分区 MD5。
 
 ---
 
@@ -1172,7 +1160,7 @@ eset-gpios 保持 GPIO_ACTIVE_HIGH。
 - 本版在 17:42 版基础上仅增加 RTL8188EU 驱动及其构建/打包；RTL8821CU WiFi+蓝牙、Recovery、USB 大口、相机/灯光/电池等均保持不变。
 
 
-### 8.37 USB 无线网卡热插拔 / 换卡支持（2026-12-20 晚）
+### 8.37 USB 无线网卡热插拔 / 换卡支持（2026-12-20 晚；其中的公共路径方案已在 8.40 迁移到 `rk3399_t` + SELinux 专用域）
 - **用户反馈**：拔掉一张网卡换上另一张后不识别（例如先插 RTL8188EU，再换 RTL8821CU）。
 - **根因**：
   1. 开机时 `wifi_load_driver()` 仅按首次检测到的芯片加载一个模块（只加载 `8188eu.ko` 或 `8821cu.ko`），换卡后另一模块未加载，USB 设备枚举但无驱动绑定、无 `wlan0`；
@@ -1196,10 +1184,66 @@ eset-gpios 保持 GPIO_ACTIVE_HIGH。
   - 最终整包已重新构建并确认包含 `wifi_hotplug.sh`、`init.insmod.cfg` 预加载行、`ro.product.wifi.default=RTL8821CU` 及新 `librkwifi-ctrl.so`。
 - **备份**：`*.bak_dec20n`。
 
-### 8.38 最终固件（2026-12-20 晚全量构建，加入 USB 网卡热插拔/换卡支持）
-- `/home/steven/build_full_firmware.sh` 实跑通过（日志 `/home/steven/build_dec20o.log`）。
-- `/home/steven/update_final_1r1b-m10.img`：`1,773,003,224` 字节，**MD5 `d67f5c8e6872e0ade1a6f60570c35800`**
-  - 源：`rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-193028.img`
-  - 分区：`boot.img` `ceb2ee1863e8c3bacad1ab10046aaeec`；`recovery.img` `00761504736dcd28877ecb4812a326ec`；`resource.img` `b96ca7e62853a83c88bd368198eaf6fa`；`uboot.img` `0f4a7d9560a390c4ccbffc678b50ebbe`；`super.img` `860aa48e0e0782db07a2a1841bc67805`。
+### 8.38 最终完整版固件（2026-12-20 19:48 全量构建，加入 USB 网卡热插拔/换卡支持）
+- `/home/steven/build_full_firmware.sh` 实跑通过（日志 `/home/steven/build_final.log`）。
+- `/home/steven/update_final_1r1b-m10.img`：`1,773,003,224` 字节，**MD5 `4cd2dfae739c64d161d9761fb35ecdd3`**
+  - 源：`rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-194818.img`
+  - 分区：`boot.img` `66a6bb0c0dd4d6072b389dc677548f26`；`recovery.img` `bedbdd21b6133ba386408ec08cc6e6dd`；`resource.img` `b96ca7e62853a83c88bd368198eaf6fa`；`uboot.img` `0f4a7d9560a390c4ccbffc678b50ebbe`；`super.img` `85bbc07f4831ef2f9a527a5f100e122a`。
   - 关键模块：`8188eu.ko` 3,013,144 字节 MD5 `984b357fb01f90dccbf8839e2960ff08`；`8821cu.ko` 3,892,224 字节 MD5 `1db61c2fbfdd7284b0f198643174b765`；`rtk_btusb.ko` 108,656 字节 MD5 `49830cd288fd0c9f9dfa78d491a14ae0`。
 - 本版在 18:28 版（仅新增 RTL8188EU WiFi）基础上增加 USB 网卡热插拔/换卡支持；其余相机/灯光/电池/Recovery/USB 大口/RTL8821CU WiFi+蓝牙功能保持不变。准出资料包见本地/服务器 `eben-m10-android13`。
+
+
+### 8.39 USB 开机状态下物理拔插后不再识别：根因修复（PHY 禁止 suspend）+ 删除 `usb_hotplug` 临时方案（2026-12-20 晚）
+- **现象**：开机状态下（micro-USB 已连接电脑、adb 正常）拔掉 micro-USB 再插回，电脑端不再出现设备、adb 不恢复，只能重启平板。
+- **根因**：拔线后 OTG 状态机进入 idle，`rockchip_usb2phy_power_off()` 置位 PHY suspend；该 PHY 挂起后 UTMI `bvalid`（VBUS 有效）状态不再更新，插回时控制器检测不到新插入，DWC3 不会被 reset/重新枚举。
+- **修复**：`kernel-5.10/arch/arm64/boot/dts/rockchip/rk3399/1r1b-m10.dts` 的 `&u2phy0_otg`（`otg-port`）增加 `rockchip,dis-u2-susphy;`，禁止 OTG 路径自动挂起 PHY，保持 VBUS 检测常开。
+- **删除临时 workaround**：`usb_hotplug` 脚本、init service 与拷贝规则全部删除（依赖 `setprop sys.usb.config none` → 重建 gadget 的方式不再使用）；`init.rk3399.rc` / `init.rockchip.rc` 均无 `usb_hotplug`。
+- **验证**：
+  - 编译 DTB 确认包含 `rockchip,dis-u2-susphy`；刷入新 `boot.img` 后 live DTB `/proc/device-tree/syscon@ff770000/usb2-phy@e450/otg-port/rockchip,dis-u2-susphy` 存在。
+  - 首轮物理拔插：`extcon0 USB=1→0`、`udc=not attached`；插回后 `dwc3 device reset`、`USB_STATE=CONNECTED/CONFIGURED`，adb 自动恢复，无重启、无 `usb_hotplug` 服务。
+  - 连续 2 次复测（监控日志 `/data/local/tmp/usb_replug.log`）：
+    - `up=109.75 extcon=[USB=0 ...] udc=not attached` → `up=123.62 extcon=[USB=1 ...] udc=configured`（20:51:16 拔、20:51:30 插回）；
+    - `up=138.84 extcon=[USB=0 ...] udc=not attached` → `up=149.27 extcon=[USB=1 ...] udc=configured`（20:51:46 拔、20:51:56 插回）；
+    - 此后持续 `USB=1 ... udc=configured usb=adb`；dmesg 对应 `dwc3 fe800000.usb: device disconnect` → `device reset` → `USB_STATE=CONNECTED` → `USB_STATE=CONFIGURED`。
+  - 用户确认又完成 1~2 次拔插均正常恢复；累计 3 次物理拔插全部自动恢复。
+
+### 8.40 `wifi_hotplug` 迁移到 `rk3399_t` 私有目录 + 专用 SELinux 域（2026-12-20 晚）
+- **背景**：此前 `wifi_hotplug.sh` 放在 `device/rockchip/common/rootdir/`、service 加在公共 `init.rockchip.rc`，且以 init 域运行；虽逻辑可用但会触及 `cm01-rk3399` 共享路径且缺少专属 SELinux 域。
+- **修改**：
+  1. 脚本迁至 `device/rockchip/rk3399/rk3399_t/wifi_hotplug.sh`（删除 common 下的旧文件）；
+  2. `device/rockchip/rk3399/init.rk3399.rc` 新增：
+     ```rc
+     service wifi_hotplug /system/bin/sh /vendor/bin/wifi_hotplug.sh
+         class main
+         user root
+         group root system
+         seclabel u:r:wifi_hotplug:s0
+         disabled
+
+     on property:sys.boot_completed=1 && property:ro.product.device=rk3399_t
+         start wifi_hotplug
+     ```
+  3. `device/rockchip/rk3399/rk3399_t/rk3399_t.mk` 的 `PRODUCT_COPY_FILES` 负责拷贝 `wifi_hotplug.sh` 到 `/vendor/bin/`（不再经 common `rootdir.mk`）；
+  4. 撤销 `device/rockchip/common/rootdir/init.rockchip.rc` 与 `rootdir.mk` 中 `wifi_hotplug` 相关改动（`rootdir.mk` 仅保留 `recovery_backlight.sh` 拷贝）；
+  5. 新增 `device/rockchip/rk3399/sepolicy_vendor/wifi_hotplug.te`：
+     ```te
+     type wifi_hotplug, domain;
+     type wifi_hotplug_exec, exec_type, vendor_file_type, file_type;
+
+     permissive wifi_hotplug;
+     init_daemon_domain(wifi_hotplug)
+     ```
+     `device/rockchip/rk3399/sepolicy_vendor/file_contexts` 增加 `/vendor/bin/wifi_hotplug\.sh u:object_r:wifi_hotplug_exec:s0`。
+- **验证**：
+  - overlay 中临时把 service `seclabel` 改为 `u:r:autosync:s0` 验证启动机制与脚本常驻：`init.svc.wifi_hotplug=running`、进程存在（`sh /vendor/bin/wifi_hotplug.sh`）、logcat 有 `wifi_hotplug: service started`。
+  - 最终 vendor CIL 静态确认包含 `(type wifi_hotplug)`、`(typepermissive wifi_hotplug)`、`(typetransition init_33_0 wifi_hotplug_exec process wifi_hotplug)`。
+  - 当前 overlay 环境无法验证最终 `u:r:wifi_hotplug:s0`：SELinux policy 在 overlay 挂载前已加载，当前 `/sys/fs/selinux/policy` 不含 `wifi_hotplug`（仍含 `autosync`）。最终整包从新 vendor 分区启动时应生效，待刷入 21:28 整包后以 `ps -AZ | grep wifi_hotplug` 与 `init.svc.wifi_hotplug` 复核。
+
+### 8.41 最终完整版固件（2026-12-20 21:28 全量构建，含 USB PHY 根治 + `wifi_hotplug` 迁移/SELinux）
+- `/home/steven/build_full_firmware.sh` 实跑通过（日志 `/home/steven/build_final4.log`，rc=0）。
+- `/home/steven/update_final_1r1b-m10.img`：`1,773,003,224` 字节，**MD5 `9dba9540174406d94f1f8f9460a5e088`**
+  - 源：`rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-212802.img`（构建 21:28:02 CST，打包完成 21:28:11 CST）
+  - 分区：`boot.img` `0bcb50bf106b9c19d49fdfd11683eeb9`；`recovery.img` `26b0611ad3b0293ea5739ec23c610d2d`；`resource.img` `cc0737cbbe4760a7a8a01ce36d191bec`；`uboot.img` `0f4a7d9560a390c4ccbffc678b50ebbe`；`super.img` `6fc8265c5ea14107df62d4a2e0179cdd`。
+  - 关键模块：`8188eu.ko` 3,013,144 字节 MD5 `984b357fb01f90dccbf8839e2960ff08`；`8821cu.ko` 3,892,224 字节 MD5 `1db61c2fbfdd7284b0f198643174b765`；`rtk_btusb.ko` 108,656 字节 MD5 `49830cd288fd0c9f9dfa78d491a14ae0`；`wifi_hotplug.sh` 3,207 字节 MD5 `6ec8053e94afb0d43ff47143b9b520da`。
+- 本版在 19:48 版（热插拔 v3，8.38）基础上：修复 USB 物理拔插后不识别并删除 `usb_hotplug`；`wifi_hotplug` 迁入 `rk3399_t` + 专用 SELinux 域；其余相机/灯光/电池/Recovery/USB 大口/RTL8821CU/RTL8188EU/热插拔功能保持不变。
+- 设备当前仍为 overlay 测试环境（见 0.2），**尚未刷入本 21:28 整包**；待刷入并清除 `/mnt/scratch` overlay 后复测最终 SELinux 标签与整包状态。

@@ -67,7 +67,7 @@
 ### 4.2 现在的热插拔方案
 
 1. **两个驱动同时预加载**：`init.insmod.cfg` 在开机时同时 `insmod 8188eu.ko` 与 `8821cu.ko`。两个模块各自只匹配自己 VID:PID 的 USB 接口，无符号冲突，实测可同时加载；这样无论先插哪张卡、后换哪张卡，内核 USB 核心都会自动绑定并创建 `wlan0`。
-2. **新增守护服务 `wifi_hotplug.sh`**（`init.rockchip.rc` 中 `wifi_hotplug` 服务，`sys.boot_completed=1` 启动）：
+2. **守护服务 `wifi_hotplug.sh`**（已迁入 `device/rockchip/rk3399/rk3399_t/`，service 在 `device/rockchip/rk3399/init.rk3399.rc`，仅 `ro.product.device=rk3399_t` 时在 `sys.boot_completed=1` 启动；`seclabel u:r:wifi_hotplug:s0`，`sepolicy_vendor/wifi_hotplug.te` + `file_contexts` 专用 permissive 域）：
    - 每秒扫描 USB VID:PID，发现支持的网卡就确保对应模块已加载（若未加载则会自动 `insmod`）；
    - 通过 `settings get global wifi_on` 判断用户意图：`0` 表示用户手动关闭了 WiFi，此时不动作；`1`（网卡拔出/接口丢失时框架自动关闭不会改这个值）表示应保持 WiFi 开启；
    - 检测到 `wlan0` 就绪但 `cmd wifi status` 尚未同时出现 `Wifi is enabled` 与 `ClientModeManager` 时，自动执行 `svc wifi enable`，每 4 秒重试并持续重试直到真正恢复；若框架状态残留为“已开启但无 ClientModeManager”，先关闭再重新开启清理状态；
@@ -119,3 +119,12 @@ logcat -d -s wifi_hotplug | tail -30
 # 蓝牙（combo 卡）
 dumpsys bluetooth_manager | grep -E 'enabled:|state:'
 ```
+
+
+## 7. 版本/位置说明（最终版 2026-12-20 21:28）
+
+- `wifi_hotplug.sh` 已从 `device/rockchip/common/rootdir/` 移至 `device/rockchip/rk3399/rk3399_t/`；`init.rockchip.rc`、`rootdir.mk` 已撤销相关公共改动。
+- service 定义位于 `device/rockchip/rk3399/init.rk3399.rc`，`seclabel u:r:wifi_hotplug:s0`，启动条件 `sys.boot_completed=1 && ro.product.device=rk3399_t`。
+- SELinux：新增 `device/rockchip/rk3399/sepolicy_vendor/wifi_hotplug.te`（`type wifi_hotplug, domain;`、`type wifi_hotplug_exec, exec_type, vendor_file_type, file_type;`、`permissive wifi_hotplug;`、`init_daemon_domain(wifi_hotplug)`），`file_contexts` 增加 `/vendor/bin/wifi_hotplug\.sh u:object_r:wifi_hotplug_exec:s0`。
+- 最终整包 `super.img` MD5 `6fc8265c5ea14107df62d4a2e0179cdd`，模块与 `wifi_hotplug.sh` 校验见 `docs/08-版本与固件校验.md`。
+- 当前设备为 overlay 测试环境（`wifi_hotplug` 临时以 `u:r:autosync:s0` 运行），最终 `u:r:wifi_hotplug:s0` 标签需刷入 21:28 整包并清除 `/mnt/scratch` overlay 后复核。

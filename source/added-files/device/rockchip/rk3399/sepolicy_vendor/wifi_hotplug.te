@@ -1,0 +1,5 @@
+type wifi_hotplug, domain;
+type wifi_hotplug_exec, exec_type, vendor_file_type, file_type;
+
+permissive wifi_hotplug;
+init_daemon_domain(wifi_hotplug)
