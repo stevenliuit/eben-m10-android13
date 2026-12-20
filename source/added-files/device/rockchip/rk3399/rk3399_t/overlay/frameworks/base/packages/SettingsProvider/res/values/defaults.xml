@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 1r1b-m10: runtime overlay on top of the build-time common overlay, which
+         forces def_screen_off_timeout=2147483647 ("never") and brightness 120. -->
+    <integer name="def_screen_off_timeout">120000</integer>
+    <integer name="def_screen_brightness">178</integer>
+    <bool name="def_screen_brightness_automatic_mode">false</bool>
+</resources>

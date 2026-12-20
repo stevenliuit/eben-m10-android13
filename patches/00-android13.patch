@@ -1,0 +1,1309 @@
+diff --git a/build/make/core/sysprop.mk b/build/make/core/sysprop.mk
+index b491146fdb..077526f5e1 100644
+--- a/build/make/core/sysprop.mk
++++ b/build/make/core/sysprop.mk
+@@ -63,6 +63,9 @@ define generate-common-build-props
+     echo "ro.$(1).build.date=`$(DATE_FROM_FILE)`" >> $(2);\
+     echo "ro.$(1).build.date.utc=`$(DATE_FROM_FILE) +%s`" >> $(2);\
+     echo "ro.$(1).build.fingerprint=$(BUILD_FINGERPRINT_FROM_FILE)" >> $(2);\
++    $(if $(filter bootimage,$(1)),\
++        echo "ro.build.fingerprint=$(BUILD_FINGERPRINT_FROM_FILE)" >> $(2);\
++    )\
+     echo "ro.$(1).build.id=$(BUILD_ID)" >> $(2);\
+     echo "ro.$(1).build.tags=$(BUILD_VERSION_TAGS)" >> $(2);\
+     echo "ro.$(1).build.type=$(TARGET_BUILD_VARIANT)" >> $(2);\
+diff --git a/device/rockchip/common/modules/make_boot.mk b/device/rockchip/common/modules/make_boot.mk
+index 62cd46230a..d93dd4d166 100644
+--- a/device/rockchip/common/modules/make_boot.mk
++++ b/device/rockchip/common/modules/make_boot.mk
+@@ -20,6 +20,15 @@ ROCKCHIP_ANDROID_BOOT_CMDLINE += androidboot.boot_devices=$(PRODUCT_BOOT_DEVICE)
+ 
+ BOARD_KERNEL_CMDLINE := console=ttyFIQ0 firmware_class.path=/vendor/etc/firmware init=/init rootwait ro
+ BOARD_KERNEL_CMDLINE += loop.max_part=7
++# 1r1b-m10: keep the backlight off until userspace turns it on so the
++# panel re-init at the U-Boot -> kernel handover is not visible.
++ifeq ($(BOARD_PWM_BL_QUIESCENT), true)
++BOARD_KERNEL_CMDLINE += pwm_bl.quiescent=1
++endif
++# 1r1b-m10: let external rtk_btusb module handle Realtek USB Bluetooth.
++ifeq ($(BOARD_RTK_BTUSB), true)
++BOARD_KERNEL_CMDLINE += btusb.ignore_realtek=1
++endif
+ # BOARD_KERNEL_CMDLINE += printk.devkmsg=on
+ 
+ ifneq ($(BOARD_SELINUX_ENFORCING), true)
+diff --git a/device/rockchip/common/rootdir/init.insmod.cfg b/device/rockchip/common/rootdir/init.insmod.cfg
+index 06e68e9b67..53c3da2e2b 100644
+--- a/device/rockchip/common/rootdir/init.insmod.cfg
++++ b/device/rockchip/common/rootdir/init.insmod.cfg
+@@ -9,6 +9,9 @@ insmod /vendor/lib/modules/pvrsrvkm.ko
+ insmod /vendor/lib/modules/rknpu.ko
+ insmod /vendor/lib/modules/rknpu-clang.ko
+ insmod /vendor/lib/modules/r8168.ko
++insmod /vendor/lib/modules/rtk_btusb.ko
+ #insmod /system/lib/modules/rtk_btusb.ko
+ #insmod /rk30xxnand_ko.ko
+ #insmod /drmboot.ko
++insmod /vendor/lib/modules/8188eu.ko
++insmod /vendor/lib/modules/8821cu.ko
+diff --git a/device/rockchip/common/rootdir/init.recovery.rk30board.rc b/device/rockchip/common/rootdir/init.recovery.rk30board.rc
+index 8bbb41c717..477d941953 100644
+--- a/device/rockchip/common/rootdir/init.recovery.rk30board.rc
++++ b/device/rockchip/common/rootdir/init.recovery.rk30board.rc
+@@ -19,3 +19,12 @@ service console /system/bin/sh
+     console
+     disabled
+     seclabel u:r:shell:s0
++
++service recovery_backlight /system/bin/sh /system/bin/recovery_backlight.sh
++    oneshot
++    disabled
++    user root
++    seclabel u:r:recovery:s0
++
++on boot
++    start recovery_backlight
+diff --git a/device/rockchip/common/rootdir/init.rockchip.rc b/device/rockchip/common/rootdir/init.rockchip.rc
+index b12941e5ec..31dcb0e4a5 100755
+--- a/device/rockchip/common/rootdir/init.rockchip.rc
++++ b/device/rockchip/common/rootdir/init.rockchip.rc
+@@ -116,3 +116,14 @@ service gpsd  /system/bin/glgps -c /system/etc/gps/gpsconfig.xml
+ service getbootmode /system/bin/getbootmode.sh
+     disabled
+     oneshot
++
++# 1r1b-m10: USB WiFi adapter hotplug / auto re-enable helper
++service wifi_hotplug /system/bin/sh /vendor/bin/wifi_hotplug.sh
++    class main
++    user root
++    group root system
++    disabled
++
++on property:sys.boot_completed=1
++    start wifi_hotplug
++
+diff --git a/device/rockchip/common/rootdir/rootdir.mk b/device/rockchip/common/rootdir/rootdir.mk
+index 5099df6a65..b628da4951 100644
+--- a/device/rockchip/common/rootdir/rootdir.mk
++++ b/device/rockchip/common/rootdir/rootdir.mk
+@@ -22,6 +22,7 @@ PRODUCT_COPY_FILES += \
+     $(ROCKCHIP_ROOT_DIR_PATH)/init.tune_io.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.tune_io.rc \
+     $(ROCKCHIP_ROOT_DIR_PATH)/init.insmod.cfg:$(TARGET_COPY_OUT_VENDOR)/etc/init.insmod.cfg \
+     $(ROCKCHIP_ROOT_DIR_PATH)/init.insmod.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.insmod.sh \
++    $(ROCKCHIP_ROOT_DIR_PATH)/wifi_hotplug.sh:$(TARGET_COPY_OUT_VENDOR)/bin/wifi_hotplug.sh \
+     $(ROCKCHIP_ROOT_DIR_PATH)/init.rk30board.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_BOARD_HARDWARE).rc \
+     $(ROCKCHIP_ROOT_DIR_PATH)/init.rk30board.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.$(TARGET_BOARD_HARDWARE).usb.rc \
+     $(ROCKCHIP_ROOT_DIR_PATH)/init.recovery.rk30board.rc:recovery/root/init.recovery.$(TARGET_BOARD_HARDWARE).rc \
+@@ -35,3 +36,6 @@ ifneq (,$(filter userdebug eng,$(TARGET_BUILD_VARIANT)))
+ PRODUCT_DEFAULT_PROPERTY_OVERRIDES += \
+     persist.dbg.keep_debugfs_mounted=1
+ endif
++
++PRODUCT_COPY_FILES += \
++    $(ROCKCHIP_ROOT_DIR_PATH)/recovery_backlight.sh:recovery/root/system/bin/recovery_backlight.sh
+diff --git a/device/rockchip/common/rootdir/ueventd.rockchip.rc b/device/rockchip/common/rootdir/ueventd.rockchip.rc
+index 8c340a8c53..155adf93e5 100755
+--- a/device/rockchip/common/rootdir/ueventd.rockchip.rc
++++ b/device/rockchip/common/rootdir/ueventd.rockchip.rc
+@@ -76,6 +76,7 @@
+ 
+ 
+ /dev/rtk_btusb            0660   bluetooth  net_bt
++/dev/rtkbt_dev            0660   bluetooth  net_bt
+ 
+ #for hid audio
+ /dev/hidraw0              0660   audio  audio
+diff --git a/device/rockchip/rk3399/BoardConfig.mk b/device/rockchip/rk3399/BoardConfig.mk
+index 9a93460d02..a9ef0e8e65 120000
+--- a/device/rockchip/rk3399/BoardConfig.mk
++++ b/device/rockchip/rk3399/BoardConfig.mk
+@@ -1 +1 @@
+-rp_boards/rp-rk3399.mk
+\ No newline at end of file
++rp_boards/1r1b-m10-rk3399.mk
+\ No newline at end of file
+diff --git a/device/rockchip/rk3399/device.mk b/device/rockchip/rk3399/device.mk
+index b346d84014..666082ecef 100755
+--- a/device/rockchip/rk3399/device.mk
++++ b/device/rockchip/rk3399/device.mk
+@@ -100,7 +100,8 @@ endif
+ ifeq ($(BOARD_CAMERA_SUPPORT),true)
+ PRODUCT_COPY_FILES += \
+ 	frameworks/native/data/etc/android.hardware.camera.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.xml \
+-	frameworks/native/data/etc/android.hardware.camera.front.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.front.xml
++	frameworks/native/data/etc/android.hardware.camera.front.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.front.xml \
++	frameworks/native/data/etc/android.hardware.camera.flash-autofocus.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.flash-autofocus.xml
+ 
+ PRODUCT_PACKAGES += \
+     librkisp_aec \
+diff --git a/device/rockchip/rk3399/init.rk3399.rc b/device/rockchip/rk3399/init.rk3399.rc
+index 57184e9c52..6b5cbdb286 100755
+--- a/device/rockchip/rk3399/init.rk3399.rc
++++ b/device/rockchip/rk3399/init.rk3399.rc
+@@ -14,6 +14,10 @@ on property:sys.boot_completed=1
+     write /sys/devices/system/cpu/cpufreq/policy4/scaling_governor schedutil
+     write /sys/class/devfreq/dmc/governor dmc_ondemand
+ 
++    # 1r1b-m10 perf: raise A72 + GPU min freq (fixes 30Hz-like UI jank)
++    write /sys/devices/system/cpu/cpufreq/policy4/scaling_min_freq 1008000
++    write /sys/class/devfreq/ff9a0000.gpu/min_freq 800000000
++
+ on charger
+     chown root system /sys/class/devfreq/ff9a0000.gpu/governor
+     chmod 0664 /sys/class/devfreq/ff9a0000.gpu/governor
+diff --git a/device/rockchip/rk3399/rk3399_t/overlay/frameworks/base/core/res/res/values/config.xml b/device/rockchip/rk3399/rk3399_t/overlay/frameworks/base/core/res/res/values/config.xml
+index 5309c3b6e8..8289b74af1 100755
+--- a/device/rockchip/rk3399/rk3399_t/overlay/frameworks/base/core/res/res/values/config.xml
++++ b/device/rockchip/rk3399/rk3399_t/overlay/frameworks/base/core/res/res/values/config.xml
+@@ -47,7 +47,13 @@
+     </string-array>
+     <!-- Flag indicating whether we should enable the automatic brightness in Settings.
+          config_hardware_automatic_brightness_available is not set, so we will use software implementation -->
+-    <bool name="config_automatic_brightness_available">true</bool>
++    <bool name="config_automatic_brightness_available">false</bool>
++
++    <!-- Long-press on the power key shows the power menu (shutdown/restart)
++         instead of the AOSP 13 default (assist): 5 = ASSIST, 1 = GLOBAL_ACTIONS -->
++    <integer name="config_longPressOnPowerBehavior">1</integer>
++    <!-- Default brightness 178/255 = 70% (AOSP default is 102 = 40%). -->
++    <integer name="config_screenBrightnessSettingDefault">178</integer>
+ 
+     <!-- Array of light sensor LUX values to define our levels for auto backlight brightness support.
+          The N entries of this array define N + 1 control points as follows:
+diff --git a/device/rockchip/rk3399/rk3399_t/rk3399_t.mk b/device/rockchip/rk3399/rk3399_t/rk3399_t.mk
+index cd87ada915..b608434429 100755
+--- a/device/rockchip/rk3399/rk3399_t/rk3399_t.mk
++++ b/device/rockchip/rk3399/rk3399_t/rk3399_t.mk
+@@ -45,4 +45,35 @@ PRODUCT_COPY_FILES += vendor/rockchip/common/phone/etc/spn-conf.xml:system/etc/s
+ PRODUCT_PROPERTY_OVERRIDES += \
+     ro.product.version = 1.0.0 \
+     ro.product.ota.host = 192.168.1.1:8888 \
+-#    ro.sf.lcd_density=240
++    ro.sf.lcd_density=320
++
++# Touch mapping.  The vendor InputFlinger patch in
++# frameworks/native/services/inputflinger/reader/mapper/TouchInputMapper.cpp
++# (getporpSystemRotate()) reads ro.surface_flinger.primary_display_orientation
++# and DEFAULTS TO ORIENTATION_270 when the property is missing, which rotates
++# every touch event by 270 degrees.  All rk3399 boards in this SDK declare
++# SF_PRIMARY_DISPLAY_ORIENTATION := 0, so the touch orientation must be 0 too.
++PRODUCT_PROPERTY_OVERRIDES += ro.surface_flinger.primary_display_orientation=ORIENTATION_0
++
++# 1r1b-m10: Rockchip AIDL vibrator HAL (writes /sys/class/timed_output/vibrator/enable).
++# Safe for boards without the node: the HAL reports no vibrator then.
++PRODUCT_PACKAGES += android.hardware.vibrator-service.rockchip
++
++# 1r1b-m10: device/rockchip/common/device.mk adds
++# device/rockchip/common/overlay_screenoff (DEVICE_PACKAGE_OVERLAYS) which forces
++# the screen timeout default to 0x7fffffff ("never").  Drop it for this product and
++# use our own SettingsProvider defaults (2 min timeout, 70% brightness).
++DEVICE_PACKAGE_OVERLAYS := device/rockchip/rk3399/rk3399_t/overlay_device $(filter-out %/overlay_screenoff,$(DEVICE_PACKAGE_OVERLAYS))
++
++# 1r1b-m10: Default system language Simplified Chinese and China time zone.
++# The first entry of PRODUCT_LOCALES is exported as ro.product.locale by
++# build/make/core/sysprop.mk, which AndroidRuntime/framework uses as the
++# factory default before persist.sys.locale exists.  The persist properties
++# in vendor/build.prop seed timezone/locale on a fresh data partition;
++# later user changes are stored under /data/property and override them.
++PRODUCT_LOCALES := zh_CN en_US
++PRODUCT_PROPERTY_OVERRIDES += \
++    persist.sys.locale=zh-CN \
++    persist.sys.timezone=Asia/Shanghai \
++    ro.product.default_timezone=Asia/Shanghai \
++    ro.product.wifi.default=RTL8821CU
+diff --git a/external/camera_engine_rkaiq/hal_interface2.0/interface/settings_processor.cpp b/external/camera_engine_rkaiq/hal_interface2.0/interface/settings_processor.cpp
+index d52dac4c8c..cc039efbb2 100644
+--- a/external/camera_engine_rkaiq/hal_interface2.0/interface/settings_processor.cpp
++++ b/external/camera_engine_rkaiq/hal_interface2.0/interface/settings_processor.cpp
+@@ -369,12 +369,17 @@ SettingsProcessor::fillAeInputParams(const CameraMetadata *settings,
+         entry = settings->find(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER);
+         if (entry.count == 1) {
+             aeCtrl->aePreCaptureTrigger = entry.data.u8[0];
+-            /* no need PreCaptureTrigger for flash off & video snapshot*/
+-            if ((aeCtrl->aePreCaptureTrigger == ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_START) &&
+-                ((aeParams->flash_mode == 0) ||
+-                (reqTemplate == ANDROID_CONTROL_CAPTURE_INTENT_VIDEO_SNAPSHOT))) {
++            /*
++             * AIQ does not implement a flash precapture algorithm: entering
++             * PRECAPTURE with flash enabled never converges (aec_converge
++             * stays 0), which blocks the camera app's AE precapture trigger
++             * forever.  Flash LED is driven by the camera HAL through the
++             * V4L2 flash sub-device, so always keep the AE engine in its
++             * normal (non-precapture) mode.
++             */
++            if (aeCtrl->aePreCaptureTrigger == ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_START) {
+                 aeCtrl->aePreCaptureTrigger = ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE;
+-                LOGD("@%s: no need preCaptureTrigger for flash off or snapshot.", __FUNCTION__, __LINE__);
++                LOGD("@%s: ignore preCaptureTrigger, HAL drives flash LED.", __FUNCTION__, __LINE__);
+             }
+         }
+     }
+diff --git a/external/camera_engine_rkaiq/ipc_server/socket_server.cpp b/external/camera_engine_rkaiq/ipc_server/socket_server.cpp
+index e88428ffec..7bc3aaf1c4 100644
+--- a/external/camera_engine_rkaiq/ipc_server/socket_server.cpp
++++ b/external/camera_engine_rkaiq/ipc_server/socket_server.cpp
+@@ -3,6 +3,7 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <sys/time.h>
++#include <sys/socket.h>
+ 
+ #ifdef __ANDROID__
+ #include <cutils/sockets.h>
+@@ -95,7 +96,7 @@ int ProcessText(int client_socket, rk_aiq_sys_ctx_t *ctx,
+     // LOGE_IPC("offset is %d,packetsize is %d",offset,packetSize);
+     memcpy(dataToSend + offset, (void *)&dataReply.dataHash,
+            sizeof(dataReply.dataHash));
+-    send(client_socket, dataToSend, packetSize, 0);
++    send(client_socket, dataToSend, packetSize, MSG_NOSIGNAL);
+     if (dataReply.data != NULL) {
+       free(dataReply.data);
+       dataReply.data = NULL;
+@@ -109,7 +110,7 @@ int ProcessText(int client_socket, rk_aiq_sys_ctx_t *ctx,
+ }
+ 
+ int SocketServer::Send(int cilent_socket, char *buff, int size) {
+-  return send(cilent_socket, buff, size, 0);
++  return send(cilent_socket, buff, size, MSG_NOSIGNAL);
+ }
+ 
+ int SocketServer::Recvieve() { return 0; }
+@@ -154,7 +155,7 @@ int rkaiq_ipc_send(int sockfd, int id, int ack, int seqn, void *data,
+ 
+   memcpy(&out_res->data, data, data_len);
+ 
+-  send(sockfd, out_data, out_len, 0);
++  send(sockfd, out_data, out_len, MSG_NOSIGNAL);
+ 
+   free(out_data);
+ 
+diff --git a/external/wifi_driver/Makefile b/external/wifi_driver/Makefile
+index 1dced1552e..86b83fb094 100644
+--- a/external/wifi_driver/Makefile
++++ b/external/wifi_driver/Makefile
+@@ -26,3 +26,11 @@ export CONFIG_AIC_WLAN_SUPPORT
+ export CONFIG_AIC_FW_PATH
+ export CONFIG_AIC8800_WLAN_SUPPORT
+ obj-$(CONFIG_AIC8800_WLAN_SUPPORT) += aic8800/
++
++CONFIG_RTL8821CU = m
++export CONFIG_RTL8821CU
++obj-$(CONFIG_RTL8821CU) += rtl8821cu/
++
++CONFIG_RTL8188EU = m
++export CONFIG_RTL8188EU
++obj-$(CONFIG_RTL8188EU) += rtl8188eu/
+diff --git a/frameworks/base/services/java/com/android/server/SystemServer.java b/frameworks/base/services/java/com/android/server/SystemServer.java
+index d5c7adde31..f926b4d77f 100644
+--- a/frameworks/base/services/java/com/android/server/SystemServer.java
++++ b/frameworks/base/services/java/com/android/server/SystemServer.java
+@@ -776,9 +776,11 @@ public final class SystemServer implements Dumpable {
+             //
+             String timezoneProperty = SystemProperties.get("persist.sys.timezone");
+             if (!isValidTimeZoneId(timezoneProperty)) {
++                String defaultTz = SystemProperties.get(
++                        "ro.product.default_timezone", "GMT");
+                 Slog.w(TAG, "persist.sys.timezone is not valid (" + timezoneProperty
+-                        + "); setting to GMT.");
+-                SystemProperties.set("persist.sys.timezone", "GMT");
++                        + "); setting to " + defaultTz + ".");
++                SystemProperties.set("persist.sys.timezone", defaultTz);
+             }
+ 
+             // If the system has "persist.sys.language" and friends set, replace them with
+diff --git a/frameworks/opt/net/wifi/libwifi_hal/rk_wifi_ctrl.cpp b/frameworks/opt/net/wifi/libwifi_hal/rk_wifi_ctrl.cpp
+index 5f75067d7f..c3ec674510 100755
+--- a/frameworks/opt/net/wifi/libwifi_hal/rk_wifi_ctrl.cpp
++++ b/frameworks/opt/net/wifi/libwifi_hal/rk_wifi_ctrl.cpp
+@@ -27,6 +27,7 @@
+ #include <android-base/logging.h>
+ #include <cutils/misc.h>
+ #include <cutils/properties.h>
++#include <sys/system_properties.h>
+ //#include <private/android_filesystem_config.h>
+ 
+ static int identify_sucess = -1;
+@@ -59,6 +60,7 @@ static char wifi_type[64] = {0};
+ #define RTL8821CS_DRIVER_MODULE_PATH     WIFI_MODULE_PATH"8821cs.ko"
+ #define RTL8822CU_DRIVER_MODULE_PATH     WIFI_MODULE_PATH"8822cu.ko"
+ #define RTL8822CS_DRIVER_MODULE_PATH     WIFI_MODULE_PATH"8822cs.ko"
++#define RTL8821CU_DRIVER_MODULE_PATH     WIFI_MODULE_PATH"8821cu.ko"
+ #define SSV6051_DRIVER_MODULE_PATH       WIFI_MODULE_PATH"ssv6051.ko"
+ #define ESP8089_DRIVER_MODULE_PATH       WIFI_MODULE_PATH"esp8089.ko"
+ #define BCM_DRIVER_MODULE_PATH           WIFI_MODULE_PATH"bcmdhd.ko"
+@@ -86,6 +88,7 @@ static char wifi_type[64] = {0};
+ #define RTL8821CS_DRIVER_MODULE_NAME     "8821cs"
+ #define RTL8822CU_DRIVER_MODULE_NAME     "8822cu"
+ #define RTL8822CS_DRIVER_MODULE_NAME     "8822cs"
++#define RTL8821CU_DRIVER_MODULE_NAME     "8821cu"
+ #define SSV6051_DRIVER_MODULE_NAME       "ssv6051"
+ #define ESP8089_DRIVER_MODULE_NAME       "esp8089"
+ #define BCM_DRIVER_MODULE_NAME           "bcmdhd"
+@@ -137,6 +140,12 @@ static wifi_device supported_wifi_devices[] = {
+ 	{"RTL8821CS",	"024c:c821"},
+         {"RTL8822CU",   "0bda:c82c"},
+ 	{"RTL8822CS",   "024c:c822"},
++	{"RTL8821CU",	"0bda:c820"},
++	{"RTL8821CU",	"0bda:c821"},
++	{"RTL8821CU",	"0bda:c82a"},
++	{"RTL8821CU",	"0bda:c82b"},
++	{"RTL8821CU",	"0bda:b820"},
++	{"RTL8821CU",	"0bda:b82b"},
+ 	{"SSV6051",	"3030:3030"},
+ 	{"ESP8089",	"6666:1111"},
+ 	{"AP6354",	"02d0:4354"},
+@@ -172,6 +181,7 @@ const wifi_file_name module_list[] =
+ 	{"RTL8821CS", RTL8821CS_DRIVER_MODULE_NAME, RTL8821CS_DRIVER_MODULE_PATH, UNKOWN_DRIVER_MODULE_ARG, REALTEK_WIFI_HAL},
+ 	{"RTL8822CU", RTL8822CU_DRIVER_MODULE_NAME, RTL8822CU_DRIVER_MODULE_PATH, UNKOWN_DRIVER_MODULE_ARG, REALTEK_WIFI_HAL},
+ 	{"RTL8822CS", RTL8822CS_DRIVER_MODULE_NAME, RTL8822CS_DRIVER_MODULE_PATH, UNKOWN_DRIVER_MODULE_ARG, REALTEK_WIFI_HAL},
++	{"RTL8821CU", RTL8821CU_DRIVER_MODULE_NAME, RTL8821CU_DRIVER_MODULE_PATH, UNKOWN_DRIVER_MODULE_ARG, REALTEK_WIFI_HAL},
+ 	{"SSV6051",     SSV6051_DRIVER_MODULE_NAME,   SSV6051_DRIVER_MODULE_PATH, SSV6051_DRIVER_MODULE_ARG, BROADCOM_WIFI_HAL},
+ 	{"ESP8089",     ESP8089_DRIVER_MODULE_NAME,   ESP8089_DRIVER_MODULE_PATH, UNKOWN_DRIVER_MODULE_ARG, BROADCOM_WIFI_HAL},
+ 	{"AP6335",          BCM_DRIVER_MODULE_NAME,       BCM_DRIVER_MODULE_PATH, UNKOWN_DRIVER_MODULE_ARG, BROADCOM_WIFI_HAL},
+@@ -256,18 +266,31 @@ ready:
+ }
+ int check_wifi_chip_type_string(char *type)
+ {
+-	if (identify_sucess == -1) {
+-		if (get_wifi_device_id(SDIO_DIR, PREFIX_SDIO) == 0)
+-			PLOG(DEBUG) << "SDIO WIFI identify sucess";
+-		else if (get_wifi_device_id(USB_DIR, PREFIX_USB) == 0)
+-			PLOG(DEBUG) << "USB WIFI identify sucess";
+-		else if (get_wifi_device_id(PCIE_DIR, PREFIX_PCIE) == 0)
+-			PLOG(DEBUG) << "PCIE WIFI identify sucess";
+-		else {
++	char fallback[PROP_VALUE_MAX] = {0};
++
++	// Always rescan: a USB NIC may be hot-swapped to a different chip
++	// (RTL8188EU <-> RTL8821CU) without rebooting.
++	identify_sucess = -1;
++	recoginze_wifi_chip[0] = 0;
++
++	if (get_wifi_device_id(SDIO_DIR, PREFIX_SDIO) == 0)
++		PLOG(DEBUG) << "SDIO WIFI identify sucess";
++	else if (get_wifi_device_id(USB_DIR, PREFIX_USB) == 0)
++		PLOG(DEBUG) << "USB WIFI identify sucess";
++	else if (get_wifi_device_id(PCIE_DIR, PREFIX_PCIE) == 0)
++		PLOG(DEBUG) << "PCIE WIFI identify sucess";
++	else {
++		// Board-specific fallback (1r1b-m10 has no onboard WiFi; use Realtek HAL
++		// even when no USB NIC is inserted yet, so a later hotplug works).
++		if (__system_property_get("ro.product.wifi.default", fallback) > 0 && fallback[0]) {
++			PLOG(DEBUG) << "no wifi device found, using product default " << fallback;
++			strncpy(recoginze_wifi_chip, fallback, sizeof(recoginze_wifi_chip) - 1);
++			recoginze_wifi_chip[sizeof(recoginze_wifi_chip) - 1] = 0;
++		} else {
+ 			PLOG(DEBUG) << "maybe there is no usb wifi or sdio or pcie wifi,set default wifi module Brocom APXXX";
+ 			strcpy(recoginze_wifi_chip, "APXXX");
+-			identify_sucess = 1 ;
+ 		}
++		identify_sucess = 1;
+ 	}
+ 
+ 	strcpy(type, recoginze_wifi_chip);
+@@ -277,9 +300,7 @@ int check_wifi_chip_type_string(char *type)
+ 
+ const char *get_wifi_driver_name(void)
+ {
+-	if (wifi_type[0] == 0) {
+-		check_wifi_chip_type_string(wifi_type);
+-	}
++	check_wifi_chip_type_string(wifi_type);
+ 	for (int i = 0; i< (int)(sizeof(module_list) / sizeof(module_list[0])); i++) {
+ 		if (strncmp(wifi_type, module_list[i].wifi_name, strlen(wifi_type)) == 0) {
+ 			PLOG(ERROR) << "matched wifi_driver_name: " << module_list[i].wifi_driver_name;
+@@ -291,9 +312,7 @@ const char *get_wifi_driver_name(void)
+ 
+ const char *get_wifi_module_path(void)
+ {
+-	if (wifi_type[0] == 0) {
+-		check_wifi_chip_type_string(wifi_type);
+-	}
++	check_wifi_chip_type_string(wifi_type);
+ 
+ 	for (int i = 0; i< (int)(sizeof(module_list) / sizeof(module_list[0])); i++) {
+ 		if (strncmp(wifi_type, module_list[i].wifi_name, strlen(wifi_type)) == 0) {
+@@ -306,9 +325,7 @@ const char *get_wifi_module_path(void)
+ 
+ const char *get_wifi_module_arg(void)
+ {
+-	if (wifi_type[0] == 0) {
+-		check_wifi_chip_type_string(wifi_type);
+-	}
++	check_wifi_chip_type_string(wifi_type);
+ 	for (int i = 0; i< (int)(sizeof(module_list) / sizeof(module_list[0])); i++) {
+ 		if (strncmp(wifi_type, module_list[i].wifi_name, strlen(wifi_type)) == 0) {
+ 			PLOG(ERROR) << "matched wifi_module_arg: " << module_list[i].wifi_module_arg;
+@@ -320,9 +337,7 @@ const char *get_wifi_module_arg(void)
+ 
+ const char *get_wifi_hal_name(void)
+ {
+-	if (wifi_type[0] == 0) {
+-		check_wifi_chip_type_string(wifi_type);
+-	}
++	check_wifi_chip_type_string(wifi_type);
+ 	for (int i = 0; i< (int)(sizeof(module_list) / sizeof(module_list[0])); i++) {
+ 		if (strncmp(wifi_type, module_list[i].wifi_name, strlen(wifi_type)) == 0) {
+ 			PLOG(ERROR) << "matched wifi_hal_name: " << module_list[i].wifi_hal_name;
+diff --git a/hardware/interfaces/camera/provider/2.4/default/service.cpp b/hardware/interfaces/camera/provider/2.4/default/service.cpp
+index 0a4f7874a6..b6b61fc84e 100644
+--- a/hardware/interfaces/camera/provider/2.4/default/service.cpp
++++ b/hardware/interfaces/camera/provider/2.4/default/service.cpp
+@@ -25,6 +25,7 @@
+ #include <cutils/properties.h>
+ #include <hidl/LegacySupport.h>
+ #include <malloc.h>
++#include <signal.h>
+ 
+ using android::status_t;
+ using android::hardware::defaultLazyPassthroughServiceImplementation;
+@@ -39,6 +40,8 @@ const bool kLazyService = false;
+ 
+ int main()
+ {
++    /* Never die from SIGPIPE if a tuning/debug socket peer goes away. */
++    signal(SIGPIPE, SIG_IGN);
+     ALOGI("CameraProvider@2.4 legacy service is starting.");
+     // The camera HAL may communicate to other vendor components via
+     // /dev/vndbinder
+diff --git a/hardware/realtek/rtkbt/rtkbt.mk b/hardware/realtek/rtkbt/rtkbt.mk
+index 620a0f298a..4ec0b90beb 100755
+--- a/hardware/realtek/rtkbt/rtkbt.mk
++++ b/hardware/realtek/rtkbt/rtkbt.mk
+@@ -21,9 +21,12 @@ PRODUCT_COPY_FILES += \
+ endif
+ 
+ ifeq ($(strip $(TARGET_BOARD_PLATFORM_PRODUCT)), tablet)
+-BT_FIRMWARE_FILES := $(shell ls $(CUR_PATH)/vendor/firmware)
++BT_FIRMWARE_FILES := $(shell find $(CUR_PATH)/vendor/firmware -maxdepth 1 -type f -printf "%f ")
+ PRODUCT_COPY_FILES += \
+ 	$(foreach file, $(BT_FIRMWARE_FILES), $(CUR_PATH)/vendor/firmware/$(file):$(TARGET_COPY_OUT_VENDOR)/etc/firmware/$(file))
++PRODUCT_COPY_FILES += \
++	$(CUR_PATH)/vendor/firmware/rtl_bt/rtl8821c_fw.bin:$(TARGET_COPY_OUT_VENDOR)/etc/firmware/rtl_bt/rtl8821c_fw.bin \
++	$(CUR_PATH)/vendor/firmware/rtl_bt/rtl8821c_config.bin:$(TARGET_COPY_OUT_VENDOR)/etc/firmware/rtl_bt/rtl8821c_config.bin
+ else
+ BT_FIRMWARE_FILES := $(shell ls $(CUR_PATH)/vendor/firmware_box)
+ PRODUCT_COPY_FILES += \
+diff --git a/hardware/rockchip/audio/tinyalsa_hal/audio_hw.c b/hardware/rockchip/audio/tinyalsa_hal/audio_hw.c
+index d79716c6bb..c94d04d2c3 100755
+--- a/hardware/rockchip/audio/tinyalsa_hal/audio_hw.c
++++ b/hardware/rockchip/audio/tinyalsa_hal/audio_hw.c
+@@ -1204,6 +1204,20 @@ static int start_output_stream(struct stream_out *out)
+     out->disabled = false;
+     read_out_sound_card(out);
+ 
++    /*
++     * If AudioPolicyManager did not issue a createAudioPatch() for this
++     * stream (seen at boot when USB is connected), out->num_configs stays 0
++     * and the loop below would never apply any mixer route or open a PCM,
++     * leaving all sounds (e.g. notifications) silent until some later
++     * routing change.  Fall back to the stream's own device.
++     */
++    if (out->num_configs == 0) {
++        out->devices[0] = out->device ? out->device : AUDIO_DEVICE_OUT_SPEAKER;
++        out->num_configs = 1;
++        ALOGD("%s: no audio patch config, fallback device 0x%x",
++              __FUNCTION__, out->devices[0]);
++    }
++
+ #ifndef SUPPORT_MULTIAUDIO
+ #ifdef BOX_HAL
+      if (!(out->device & (AUDIO_DEVICE_OUT_WIRED_HEADSET |
+@@ -1217,7 +1231,10 @@ static int start_output_stream(struct stream_out *out)
+     for (int i = 0; i < out->num_configs; ++i) {
+         ALOGD("%s: i = %d, device = 0x%x", __FUNCTION__, i, out->devices[i]);
+         //if (out->devices[i] == AUDIO_DEVICE_OUT_AUX_DIGITAL) {
+-        if (1) {
++        if (adev->dev_out[SND_OUT_SOUND_CARD_HDMI].card == (int)SND_OUT_SOUND_CARD_UNKNOWN) {
++            /* No HDMI sound card on this board: skip the HDMI path instead of
++               aborting start_output_stream() before the speaker PCM is opened */
++        } else if (1) {
+             audio_devices_t route_device = out->devices[i];
+             route_pcm_card_open(adev->dev_out[SND_OUT_SOUND_CARD_HDMI].card, getRouteFromDevice(route_device));
+             if (adev->owner[SOUND_CARD_HDMI] == NULL) {
+@@ -1259,6 +1276,8 @@ static int start_output_stream(struct stream_out *out)
+                                                       AUDIO_DEVICE_OUT_WIRED_HEADSET |
+                                                       AUDIO_DEVICE_OUT_WIRED_HEADPHONE |
+                                                       AUDIO_DEVICE_OUT_ALL_SCO);
++        if (!route_device)
++            route_device = AUDIO_DEVICE_OUT_SPEAKER;
+         route_pcm_card_open(adev->dev_out[SND_OUT_SOUND_CARD_SPEAKER].card, getRouteFromDevice(route_device));
+         card = adev->dev_out[SND_OUT_SOUND_CARD_SPEAKER].card;
+         device = adev->dev_out[SND_OUT_SOUND_CARD_SPEAKER].device;
+@@ -1278,6 +1297,8 @@ static int start_output_stream(struct stream_out *out)
+             out->devices[i] == AUDIO_DEVICE_OUT_WIRED_HEADPHONE ||
+ 	    out->devices[i] == AUDIO_DEVICE_OUT_BUS) {
+             audio_devices_t route_device = out->devices[i];
++            if (!route_device)
++                route_device = AUDIO_DEVICE_OUT_SPEAKER;
+             route_pcm_card_open(adev->dev_out[SND_OUT_SOUND_CARD_SPEAKER].card, getRouteFromDevice(route_device));
+             card = adev->dev_out[SND_OUT_SOUND_CARD_SPEAKER].card;
+             device = adev->dev_out[SND_OUT_SOUND_CARD_SPEAKER].device;
+@@ -4267,7 +4288,7 @@ static int adev_create_audio_patch(struct audio_hw_device *dev,
+         *patch_handle = *handle;
+         if (!wasStandby) {
+             lock_all_outputs(adev);
+-            if (in != NULL) {
++            if (out != NULL) {
+                 ret = start_output_stream(out);
+                 if (ret < 0) {
+                     ALOGE("%s() start_output_stream fail", __func__);
+diff --git a/hardware/rockchip/audio/tinyalsa_hal/codec_config/rt5651_config.h b/hardware/rockchip/audio/tinyalsa_hal/codec_config/rt5651_config.h
+index 77a716220c..b4ef4d14aa 100644
+--- a/hardware/rockchip/audio/tinyalsa_hal/codec_config/rt5651_config.h
++++ b/hardware/rockchip/audio/tinyalsa_hal/codec_config/rt5651_config.h
+@@ -65,6 +65,42 @@ const struct config_control rt5651_speaker_normal_controls[] = {
+             .int_val = {on},
+         },
+     */
++    {
++        .ctl_name = "OUT MIXL DAC L1 Switch",
++        .int_val = {on},
++    },
++    {
++        .ctl_name = "OUT MIXR DAC R1 Switch",
++        .int_val = {on},
++    },
++    {
++        .ctl_name = "OUTVOL L Switch",
++        .int_val = {on},
++    },
++    {
++        .ctl_name = "OUTVOL R Switch",
++        .int_val = {on},
++    },
++    {
++        .ctl_name = "LOUT MIX OUTVOL L Switch",
++        .int_val = {on},
++    },
++    {
++        .ctl_name = "LOUT MIX OUTVOL R Switch",
++        .int_val = {on},
++    },
++    {
++        .ctl_name = "LOUT L Playback Switch",
++        .int_val = {on},
++    },
++    {
++        .ctl_name = "LOUT R Playback Switch",
++        .int_val = {on},
++    },
++    {
++        .ctl_name = "LOUT DIFF Switch",
++        .int_val = {on},
++    },
+      {
+         .ctl_name = "RT5651 ASRC Switch",
+         .str_val = "Disable",
+diff --git a/hardware/rockchip/camera/common/v4l2dev/v4l2subdevice.cpp b/hardware/rockchip/camera/common/v4l2dev/v4l2subdevice.cpp
+index ec391f867a..cef3c6f788 100644
+--- a/hardware/rockchip/camera/common/v4l2dev/v4l2subdevice.cpp
++++ b/hardware/rockchip/camera/common/v4l2dev/v4l2subdevice.cpp
+@@ -211,6 +211,20 @@ status_t V4L2Subdevice::getSelection(struct v4l2_subdev_selection &aSelection)
+     ret = pbxioctl(VIDIOC_SUBDEV_G_SELECTION, &sel);
+     if (ret < 0) {
+         LOGE("VIDIOC_SUBDEV_G_SELECTION failed: %s", strerror(errno));
++        if (errno == ENOTTY || errno == EINVAL || errno == ENODEV) {
++            struct v4l2_subdev_format fmt;
++            memset(&fmt, 0, sizeof(fmt));
++            fmt.pad = 0;
++            fmt.which = V4L2_SUBDEV_FORMAT_ACTIVE;
++            if (pbxioctl(VIDIOC_SUBDEV_G_FMT, &fmt) == 0) {
++                sel.r.left = 0;
++                sel.r.top = 0;
++                sel.r.width = fmt.format.width;
++                sel.r.height = fmt.format.height;
++                aSelection = sel;
++                return OK;
++            }
++        }
+         return UNKNOWN_ERROR;
+     }
+ 
+diff --git a/hardware/rockchip/camera/etc/camera/camera3_profiles_rk3399.xml b/hardware/rockchip/camera/etc/camera/camera3_profiles_rk3399.xml
+index b5e2f2a553..253e0f5f35 100755
+--- a/hardware/rockchip/camera/etc/camera/camera3_profiles_rk3399.xml
++++ b/hardware/rockchip/camera/etc/camera/camera3_profiles_rk3399.xml
+@@ -279,6 +279,275 @@
+ 
+ <!-- ******************PSL specific section end **************************************************************-->
+ 	</Profiles>
++<Profiles cameraId="0" name="imx258" moduleId="m00">
++        <Supported_hardware>
++            <hwType value="SUPPORTED_HW_RKISP1"/> <!-- SHOULD NOT EDIT -->
++        </Supported_hardware>
++
++       <Android_metadata> <!-- Android static metadata only -->
++            <!-- if forceAutoGenAndroidMetas is configred "true", those settings below between 'AUTO GENERATE START' -->
++            <!--and 'AUTO GENERATE END' will be covered by CameraHal, if you want to configure manually, you must set-->
++            <!-- forceAutoGenAndroidMetas to "false" firstly, this feature is supported from CameraHal version 2.1.0-->
++            <!--************************AUTO GENERATE START*************************-->
++             <control.aeAvailableTargetFpsRanges value="15,15,10,20,20,20,10,30,30,30"/> <!-- critical field, refer to doc camera_hal3_user_manual_vx.x.pdf -->
++            <!-- JPEG -->
++            <jpeg.maxSize value="20000000"/> <!-- not less than max_blob_width*max_blob_height*3/2 -->
++            <!-- The aspect ratio of the largest thumbnail size will be same as the aspect ratio of largest JPEG output size -->
++            <jpeg.availableThumbnailSizes value="0,0,160,120,320,180,320,240"/>
++            <scaler.availableStreamConfigurations value="
++                BLOB,4096x3072,OUTPUT,
++                BLOB,2096x1560,OUTPUT,
++                BLOB,1920x1080,OUTPUT,
++                BLOB,1280x960,OUTPUT,
++                BLOB,1280x720,OUTPUT,
++                BLOB,640x480,OUTPUT,
++                BLOB,352x288,OUTPUT,
++                BLOB,320x240,OUTPUT,
++                BLOB,176x144,OUTPUT,
++                YCbCr_420_888,4096x3072,OUTPUT,
++                YCbCr_420_888,2096x1560,OUTPUT,
++                YCbCr_420_888,1920x1080,OUTPUT,
++                YCbCr_420_888,1280x960,OUTPUT,
++                YCbCr_420_888,1280x720,OUTPUT,
++                YCbCr_420_888,640x480,OUTPUT,
++                YCbCr_420_888,352x288,OUTPUT,
++                YCbCr_420_888,320x240,OUTPUT,
++                YCbCr_420_888,176x144,OUTPUT,
++                IMPLEMENTATION_DEFINED,4096x3072,OUTPUT,
++                IMPLEMENTATION_DEFINED,2096x1560,OUTPUT,
++                IMPLEMENTATION_DEFINED,1920x1080,OUTPUT,
++                IMPLEMENTATION_DEFINED,1280x960,OUTPUT,
++                IMPLEMENTATION_DEFINED,1280x720,OUTPUT,
++                IMPLEMENTATION_DEFINED,640x480,OUTPUT,
++                IMPLEMENTATION_DEFINED,352x288,OUTPUT,
++                IMPLEMENTATION_DEFINED,320x240,OUTPUT,
++                IMPLEMENTATION_DEFINED,176x144,OUTPUT" /> <!-- critical field, refer to doc camera_hal3_user_manual_vx.x.pdf -->
++            <scaler.availableMinFrameDurations value="
++                BLOB,4096x3072,50000000,
++                BLOB,2096x1560,33333333,
++                BLOB,1920x1080,33333333,
++                BLOB,1280x960,33333333,
++                BLOB,1280x720,33333333,
++                BLOB,640x480,33333333,
++                BLOB,352x288,33333333,
++                BLOB,320x240,33333333,
++                BLOB,176x144,33333333,
++                YCbCr_420_888,4096x3072,50000000,
++                YCbCr_420_888,2096x1560,33333333,
++                YCbCr_420_888,1920x1080,33333333,
++                YCbCr_420_888,1280x960,33333333,
++                YCbCr_420_888,1280x720,33333333,
++                YCbCr_420_888,640x480,33333333,
++                YCbCr_420_888,352x288,33333333,
++                YCbCr_420_888,320x240,33333333,
++                YCbCr_420_888,176x144,33333333,
++                IMPLEMENTATION_DEFINED,4096x3072,50000000,
++                IMPLEMENTATION_DEFINED,2096x1560,33333333,
++                IMPLEMENTATION_DEFINED,1920x1080,33333333,
++                IMPLEMENTATION_DEFINED,1280x960,33333333,
++                IMPLEMENTATION_DEFINED,1280x720,33333333,
++                IMPLEMENTATION_DEFINED,640x480,33333333,
++                IMPLEMENTATION_DEFINED,352x288,33333333,
++                IMPLEMENTATION_DEFINED,320x240,33333333,
++                IMPLEMENTATION_DEFINED,176x144,33333333" /> <!-- critical field, refer to doc camera_hal3_user_manual_vx.x.pdf -->
++            <scaler.availableStallDurations value="
++                                                   BLOB,4096x3072,66666666,
++                                                   BLOB,2096x1560,33333333,
++                                                   BLOB,1920x1080,33333333,
++                                                   BLOB,1280x960,33333333,
++                                                   BLOB,1280x720,33333333,
++                                                   BLOB,640x480,33333333,
++                                                   BLOB,352x288,33333333,
++                                                   BLOB,320x240,33333333,
++                                                   BLOB,176x144,33333333" /> <!-- critical field, refer to doc camera_hal3_user_manual_vx.x.pdf -->
++            <sensor.info.activeArraySize value="0,0,4208,3120"/> <!-- sensor max output frame size,left & top should be 0 -->
++            <sensor.info.sensitivityRange value="32,2400"/> <!-- SHOULD NOT EDIT, not unsed now -->
++            <sensor.info.exposureTimeRange value="100000,200000000"/> <!-- COULD NOT EDIT, not unsed now -->
++            <sensor.info.maxFrameDuration value="200000000"/> <!-- COULD NOT EDIT, not unsed now -->
++            <sensor.info.pixelArraySize value="4208x3120"/> <!-- sensor max output frame size -->
++            <sensor.maxAnalogSensitivity value="2400"/> <!-- SHOULD NOT EDIT --> 
++            <!--************************AUTO GENERATE END*************************-->
++            <!-- Color Correction -->
++            <colorCorrection.availableAberrationModes value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <!-- Control -->
++            <control.availableModes value="AUTO"/> <!-- SHOULD NOT EDIT -->
++            <control.aeAvailableAntibandingModes value="50HZ,60Hz"/> <!-- SHOULD NOT EDIT, not support AUTO now -->
++            <control.aeAvailableModes value="ON,ON_AUTO_FLASH,ON_ALWAYS_FLASH"/> <!-- remove ON_AUTO_FLASH,ON_ALWAYS_FLASH if flash is not available-->
++            <control.aeLockAvailable value="FALSE"/> <!-- SHOULD NOT EDIT, not support TRUE now -->
++
++            <control.aeCompensationRange value="0,0"/> <!-- SHOULD NOT EDIT, not suppoted now -->
++            <control.aeCompensationStep value="0,1"/> <!-- SHOULD NOT EDIT, not suppoted now -->
++            <control.afAvailableModes value="AUTO,CONTINUOUS_VIDEO,CONTINUOUS_PICTURE,OFF"/> <!-- set to OFF if af is not available -->
++            <control.availableEffects value="OFF"/> <!-- SHOULD NOT EDIT, not support any efffect now -->
++            <control.awbAvailableModes value="AUTO,INCANDESCENT,FLUORESCENT,DAYLIGHT,CLOUDY_DAYLIGHT"/> <!-- SHOULD NOT EDIT -->
++            <control.awbLockAvailable value="FALSE"/> <!-- SHOULD NOT EDIT, not support TRUE now -->
++            <control.availableSceneModes value="DISABLED"/> <!-- SHOULD NOT EDIT, not support any scene mode now -->
++            <control.availableVideoStabilizationModes value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <control.maxRegions value="1,0,1"/> <!-- SHOULD NOT EDIT -->
++
++            <!-- Lens Info-->
++            <lens.info.availableApertures value="2.0"/> <!-- refer to sensor module spec -->
++            <lens.info.availableFocalLengths value="2.04"/> <!-- refer to sensor module spec -->
++            <lens.info.availableOpticalStabilization value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <lens.info.hyperfocalDistance value="0.0"/> <!-- SHOULD NOT EDIT -->
++            <lens.info.minimumFocusDistance value="0.1"/> <!-- refer to sensor module spec, can't be 0 if af is available -->
++            <!-- Lens -->
++            <lens.facing value="BACK"/> <!-- BACK or FRONT -->
++            <!-- Request -->
++            <request.maxNumOutputStreams value="1,2,1"/> <!-- SHOULD NOT EDIT -->
++            <request.pipelineMaxDepth value="4"/> <!-- could be increased -->
++            <request.maxNumInputStreams value="0"/> <!-- SHOULD NOT EDIT -->
++            <request.partialResultCount value="1"/> <!-- SHOULD NOT EDIT -->
++            <request.availableCapabilities value="BACKWARD_COMPATIBLE"/> <!-- SHOULD NOT EDIT -->
++
++            <request.availableRequestKeys value="blackLevel.lock,
++                colorCorrection.aberrationMode,
++                colorCorrection.gains,
++                colorCorrection.transform,
++                control.aeAntibandingMode,
++                control.aeExposureCompensation,
++                control.aeLock,
++                control.aeMode,
++                control.aeTargetFpsRange,
++                control.aePrecaptureTrigger,
++                control.afMode,
++                control.aeRegions,
++                control.afRegions,
++                control.afTrigger,
++                control.awbLock,
++                control.awbMode,
++                control.captureIntent,
++                control.effectMode,
++                control.mode,
++                control.sceneMode,
++                control.videoStabilizationMode,
++                edge.mode,
++                flash.mode,
++                jpeg.gpsLocation,
++                jpeg.orientation,
++                jpeg.quality,
++                jpeg.thumbnailQuality,
++                jpeg.thumbnailSize,
++                lens.aperture,
++                lens.focalLength,
++                lens.opticalStabilizationMode,
++                noiseReduction.mode,
++                scaler.cropRegion,
++                statistics.faceDetectMode,
++                statistics.hotPixelMapMode,
++                statistics.sceneFlicker,
++                statistics.lensShadingMapMode
++                "/> <!-- SHOULD NOT EDIT -->
++
++            <request.availableResultKeys value="colorCorrection.mode,
++                colorCorrection.transform,
++                colorCorrection.gains,
++                colorCorrection.aberrationCorrectionMode,
++                control.aeAntibandingMode,
++                control.aeExposureCompensation,
++                control.aeLock,
++                control.aeMode,
++                control.aeTargetFpsRange,
++                control.aePrecaptureTrigger,
++                control.afMode,
++                control.afRegions,
++                control.afTrigger,
++                control.awbLock,
++                control.awbMode,
++                control.captureIntent,
++                control.effectMode,
++                control.mode,
++                control.sceneMode,
++                control.videoStabilizationMode,
++                control.aeState,
++                control.afState,
++                control.awbState,
++                sync.frameNumber,
++                edge.mode,
++                flash.mode,
++                jpeg.gpsLocation,
++                jpeg.orientation,
++                jpeg.quality,
++                jpeg.thumbnailQuality,
++                jpeg.thumbnailSize,
++                lens.focalLength,
++                lens.aperture,
++                lens.opticalStabilizationMode,
++                request.pipelineDepth,
++                scaler.cropRegion,
++                sensor.testPatternData,
++                sensor.testPatternMode,
++                sensor.timestamp,
++                sensor.frameDuration,
++                sensor.rollingShutterSkew,
++                statistics.faceDetectMode,
++                statistics.hotPixelMapMode,
++                statistics.faces,
++                noiseReduction.mode,
++                statistics.sceneFlicker,
++                statistics.lensShadingMapMode
++                "/> <!-- SHOULD NOT EDIT -->
++            <request.availableCharacteristicsKeys value="0"/> <!-- SHOULD NOT EDIT -->
++            <!-- Scaler -->
++            <scaler.availableMaxDigitalZoom value="4.0"/> <!-- not greater than 4.0 -->
++            <scaler.availableInputOutputFormatsMap value="IMPLEMENTATION_DEFINED,2,YCbCr_420_888,BLOB,YCbCr_420_888,2,YCbCr_420_888,BLOB"/> <!-- SHOULD NOT EDIT -->
++            <scaler.croppingType value="CENTER_ONLY"/> <!-- SHOULD NOT EDIT -->
++            <!-- Sensor Info -->
++            <sensor.info.colorFilterArrangement value="BGGR"/> <!-- SHOULD NOT EDIT, not unsed now -->
++            <sensor.info.physicalSize value="5.5,4.5"/> <!-- 4224x1.12um 3136x1.12um -->
++            <sensor.info.whiteLevel value="0"/> <!-- SHOULD NOT EDIT -->
++            <sensor.info.timestampSource value="UNKNOWN"/> <!-- SHOULD NOT EDIT -->
++            <!-- Sensor -->
++            <sensor.baseGainFactor value="0,1"/> <!-- SHOULD NOT EDIT -->
++            <sensor.blackLevelPattern value="0,0,0,0"/> <!-- SHOULD NOT EDIT -->
++            <sensor.orientation value="90"/> <!-- 0,90,180 or 270 -->
++            <sensor.profileHueSatMapDimensions value="0,0,0"/> <!-- SHOULD NOT EDIT -->
++            <sensor.availableTestPatternModes value="OFF,COLOR_BARS"/> <!-- SHOULD NOT EDIT -->
++            <!-- Info -->
++            <info.supportedHardwareLevel value="LIMITED"/> <!-- SHOULD NOT EDIT -->
++            <!-- shading -->
++            <!-- <shading.availableModes value="OFF"/> -->
++            <!-- Statistics Info -->
++            <statistics.info.availableFaceDetectModes value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <statistics.info.histogramBucketCount value="0"/> <!-- SHOULD NOT EDIT -->
++            <statistics.info.maxFaceCount value="0"/> <!-- SHOULD NOT EDIT -->
++            <statistics.info.availableHotPixelMapModes value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <statistics.info.availableLensShadingMapModes value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <!-- Flash -->
++            <flash.colorTemperature value="0"/> <!-- SHOULD NOT EDIT -->
++            <!-- Flash info -->
++            <flash.info.available value="TRUE"/> <!-- TRUE if flash is available -->
++            <flash.info.chargeDuration value="1000000"/> <!-- SHOULD NOT EDIT -->
++            <flash.maxEnergy value="10"/> <!-- SHOULD NOT EDIT -->
++            <!-- Sync -->
++            <sync.maxLatency value="UNKNOWN"/> <!-- SHOULD NOT EDIT -->
++            <!-- maxCaptureStall -->
++            <reprocess.maxCaptureStall value="4"/> <!-- SHOULD NOT EDIT -->
++            <!-- Edge -->
++            <edge.availableEdgeModes value="OFF,FAST,HIGH_QUALITY"/> <!-- SHOULD NOT EDIT -->
++            <!-- Noise Reduction -->
++            <noiseReduction.availableNoiseReductionModes value="OFF,FAST,HIGH_QUALITY"/> <!-- SHOULD NOT EDIT -->
++
++        </Android_metadata>
++
++<!-- ******************PSL specific section start **************************************************************-->
++        <Hal_tuning_RKISP1> <!-- Parameters to tune the HAL and hacks for the HAL that are camera dependent -->
++            <!-- if forceAutoGenAndroidMetas is configred "true", those settings below between 'AUTO GENERATE START' -->
++            <!--and 'AUTO GENERATE END' will be covered by CameraHal, if you want to configure manually, you must set-->
++            <!-- forceAutoGenAndroidMetas to "false" firstly, this feature is supported from CameraHal version 2.1.0-->
++            <!--************************AUTO GENERATE START*************************-->
++            <supportTuningSize value="4208x3120,2096x1560"/> <!-- refer to IQ file -->
++            <!--************************AUTO GENERATE END*************************-->
++            <forceAutoGenAndroidMetas value="false"/>
++        </Hal_tuning_RKISP1>
++
++        <Sensor_info_RKISP1> <!-- Information that parametrizes the behavior or qualities of the physical sensor -->
++            <sensorType value="SENSOR_TYPE_RAW"/> <!-- SENSOR_TYPE_SOC or SENSOR_TYPE_RAW -->
++            <frame.initialSkip value="0"/> <!-- skip frames when streaming on -->
++        </Sensor_info_RKISP1>
++<!-- ******************PSL specific section end **************************************************************-->
++    </Profiles>
++
+ 	<Profiles cameraId="1" name="ov13850" moduleId="m01">
+         <Supported_hardware>
+             <hwType value="SUPPORTED_HW_RKISP1"/>
+@@ -1759,6 +2028,245 @@
+ 
+ <!-- ******************PSL specific section end **************************************************************-->
+     </Profiles>
++<Profiles cameraId="1" name="gc2375h" moduleId="m01">
++        <Supported_hardware>
++            <hwType value="SUPPORTED_HW_RKISP1"/> <!-- SHOULD NOT EDIT -->
++        </Supported_hardware>
++
++       <Android_metadata> <!-- Android static metadata only -->
++            <!-- if forceAutoGenAndroidMetas is configred "true", those settings below between 'AUTO GENERATE START' -->
++            <!--and 'AUTO GENERATE END' will be covered by CameraHal, if you want to configure manually, you must set-->
++            <!-- forceAutoGenAndroidMetas to "false" firstly, this feature is supported from CameraHal version 2.1.0-->
++            <!--************************AUTO GENERATE START*************************-->
++            <control.aeAvailableTargetFpsRanges value="15,20,20,20,15,30,30,30"/> <!-- critical field, refer to doc camera_hal3_user_manual_vx.x.pdf -->
++            <!-- JPEG -->
++            <jpeg.maxSize value="2880000"/> <!-- not less than max_blob_width*max_blob_height*3/2 -->
++            <!-- The aspect ratio of the largest thumbnail size will be same as the aspect ratio of largest JPEG output size -->
++            <jpeg.availableThumbnailSizes value="0,0,128,96,160,96,160,120"/>
++            <scaler.availableStreamConfigurations value="
++                BLOB,1600x1200,OUTPUT,
++                BLOB,1280x720,OUTPUT,
++                BLOB,640x480,OUTPUT,
++                BLOB,352x288,OUTPUT,
++                BLOB,320x240,OUTPUT,
++                BLOB,176x144,OUTPUT,
++                YCbCr_420_888,1600x1200,OUTPUT,
++                YCbCr_420_888,1280x720,OUTPUT,
++                YCbCr_420_888,640x480,OUTPUT,
++                YCbCr_420_888,352x288,OUTPUT,
++                YCbCr_420_888,320x240,OUTPUT,
++                YCbCr_420_888,176x144,OUTPUT,
++                IMPLEMENTATION_DEFINED,1600x1200,OUTPUT,
++                IMPLEMENTATION_DEFINED,1280x720,OUTPUT,
++                IMPLEMENTATION_DEFINED,640x480,OUTPUT,
++                IMPLEMENTATION_DEFINED,352x288,OUTPUT,
++                IMPLEMENTATION_DEFINED,320x240,OUTPUT,
++                IMPLEMENTATION_DEFINED,176x144,OUTPUT" /> <!-- critical field, refer to doc camera_hal3_user_manual_vx.x.pdf -->
++            <scaler.availableMinFrameDurations value="
++                BLOB,1600x1200,50125313,
++                BLOB,1280x720,50125313,
++                BLOB,640x480,33333333,
++                BLOB,352x288,33333333,
++                BLOB,320x240,33333333,
++                BLOB,176x144,33333333,
++                YCbCr_420_888,1600x1200,50125313,
++                YCbCr_420_888,1280x720,50125313,
++                YCbCr_420_888,640x480,33333333,
++                YCbCr_420_888,352x288,33333333,
++                YCbCr_420_888,320x240,33333333,
++                YCbCr_420_888,176x144,33333333,
++                IMPLEMENTATION_DEFINED,1600x1200,50125313,
++                IMPLEMENTATION_DEFINED,1280x720,50125313,
++                IMPLEMENTATION_DEFINED,640x480,33333333,
++                IMPLEMENTATION_DEFINED,352x288,33333333,
++                IMPLEMENTATION_DEFINED,320x240,33333333,
++                IMPLEMENTATION_DEFINED,176x144,33333333" /> <!-- critical field, refer to doc camera_hal3_user_manual_vx.x.pdf -->
++            <scaler.availableStallDurations value="
++                                                   BLOB,1600x1200,50125313,
++                                                   BLOB,1280x720,50125313,
++                                                   BLOB,640x480,33333333,
++                                                   BLOB,352x288,33333333,
++                                                   BLOB,320x240,33333333,
++                                                   BLOB,176x144,33333333" /> <!-- critical field, refer to doc camera_hal3_user_manual_vx.x.pdf -->
++            <sensor.info.activeArraySize value="0,0,1600,1200"/> <!-- sensor max output frame size,left & top should be 0 -->
++            <sensor.info.sensitivityRange value="32,2400"/> <!-- COULD NOT EDIT, not unsed now -->
++            <sensor.info.exposureTimeRange value="100000,200000000"/> <!-- COULD NOT EDIT, not unsed now -->
++            <sensor.info.maxFrameDuration value="200000000"/> <!-- COULD NOT EDIT, not unsed now -->
++            <sensor.info.pixelArraySize value="1600x1200"/> <!-- sensor max output frame size -->
++            <sensor.maxAnalogSensitivity value="2400"/> <!-- SHOULD NOT EDIT -->
++            <!--************************AUTO GENERATE END*************************-->
++            <!-- Color Correction -->
++            <colorCorrection.availableAberrationModes value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <!-- Control -->
++            <control.availableModes value="AUTO"/> <!-- SHOULD NOT EDIT -->
++            <control.aeAvailableAntibandingModes value="AUTO"/> <!-- SHOULD NOT EDIT --> 
++            <control.aeAvailableModes value="ON"/> <!-- add ON_AUTO_FLASH,ON_ALWAYS_FLASH if flash is available -->
++            <control.aeLockAvailable value="FALSE"/> <!-- SHOULD NOT EDIT, not support TRUE now -->
++
++            <control.aeCompensationRange value="0,0"/> <!-- SHOULD NOT EDIT, not suppoted now -->
++            <control.aeCompensationStep value="0,1"/> <!-- SHOULD NOT EDIT, not suppoted now -->
++            <control.afAvailableModes value="OFF"/> <!-- set to OFF if af is not available -->
++            <control.availableEffects value="OFF"/> <!-- SHOULD NOT EDIT, not support any efffect now -->
++            <control.awbAvailableModes value="AUTO"/> <!-- SHOULD NOT EDIT -->
++            <control.awbLockAvailable value="FALSE"/> <!-- SHOULD NOT EDIT, not support TRUE now -->
++            <control.availableSceneModes value="DISABLED"/> <!-- SHOULD NOT EDIT, not support any scene mode now -->
++            <control.availableVideoStabilizationModes value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <control.maxRegions value="0,0,0"/> <!-- SHOULD NOT EDIT -->
++
++            <!-- Lens Info-->
++            <lens.info.availableApertures value="2.0"/> <!-- refer to sensor module spec -->
++            <lens.info.availableFocalLengths value="2.04"/> <!-- refer to sensor module spec -->
++            <lens.info.availableOpticalStabilization value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <lens.info.hyperfocalDistance value="0.0"/> <!-- SHOULD NOT EDIT -->
++            <lens.info.minimumFocusDistance value="0.0"/> <!-- refer to sensor module spec, can't be 0 if af is available -->
++            <!-- Lens -->
++            <lens.facing value="FRONT"/> <!-- BACK or FRONT -->
++            <!-- Request -->
++            <request.maxNumOutputStreams value="1,2,1"/> <!-- SHOULD NOT EDIT -->
++            <request.pipelineMaxDepth value="4"/> <!-- could be increased -->
++            <request.maxNumInputStreams value="0"/> <!-- SHOULD NOT EDIT -->
++            <request.partialResultCount value="1"/> <!-- SHOULD NOT EDIT -->
++            <request.availableCapabilities value="BACKWARD_COMPATIBLE"/> <!-- SHOULD NOT EDIT -->
++
++            <request.availableRequestKeys value="blackLevel.lock,
++                colorCorrection.aberrationMode,
++                colorCorrection.gains,
++                colorCorrection.transform,
++                control.aeAntibandingMode,
++                control.aeExposureCompensation,
++                control.aeLock,
++                control.aeMode,
++                control.aeTargetFpsRange,
++                control.aePrecaptureTrigger,
++                control.afMode,
++                control.afTrigger,
++                control.awbLock,
++                control.awbMode,
++                control.captureIntent,
++                control.effectMode,
++                control.mode,
++                control.sceneMode,
++                control.videoStabilizationMode,
++                edge.mode,
++                flash.mode,
++                jpeg.gpsLocation,
++                jpeg.orientation,
++                jpeg.quality,
++                jpeg.thumbnailQuality,
++                jpeg.thumbnailSize,
++                lens.aperture,
++                lens.focalLength,
++                lens.opticalStabilizationMode,
++                noiseReduction.mode,
++                scaler.cropRegion,
++                statistics.faceDetectMode,
++                statistics.hotPixelMapMode,
++                statistics.sceneFlicker,
++                statistics.lensShadingMapMode
++                "/> <!-- SHOULD NOT EDIT -->
++
++            <request.availableResultKeys value="colorCorrection.mode,
++                colorCorrection.transform,
++                colorCorrection.gains,
++                colorCorrection.aberrationCorrectionMode,
++                control.aeAntibandingMode,
++                control.aeExposureCompensation,
++                control.aeLock,
++                control.aeMode,
++                control.aeTargetFpsRange,
++                control.aePrecaptureTrigger,
++                control.afMode,
++                control.afTrigger,
++                control.awbLock,
++                control.awbMode,
++                control.captureIntent,
++                control.effectMode,
++                control.mode,
++                control.sceneMode,
++                control.videoStabilizationMode,
++                control.aeState,
++                control.afState,
++                control.awbState,
++                sync.frameNumber,
++                edge.mode,
++                flash.mode,
++                jpeg.gpsLocation,
++                jpeg.orientation,
++                jpeg.quality,
++                jpeg.thumbnailQuality,
++                jpeg.thumbnailSize,
++                lens.focalLength,
++                lens.aperture,
++                lens.opticalStabilizationMode,
++                request.pipelineDepth,
++                scaler.cropRegion,
++                sensor.testPatternData,
++                sensor.testPatternMode,
++                sensor.timestamp,
++                sensor.frameDuration,
++                sensor.rollingShutterSkew,
++                statistics.faceDetectMode,
++                statistics.hotPixelMapMode,
++                statistics.faces,
++                noiseReduction.mode,
++                statistics.sceneFlicker,
++                statistics.lensShadingMapMode
++                "/> <!-- SHOULD NOT EDIT -->
++            <request.availableCharacteristicsKeys value="0"/> <!-- SHOULD NOT EDIT -->
++            <!-- Scaler -->
++            <scaler.availableMaxDigitalZoom value="3.0"/> <!-- not greater than 4.0 -->
++            <scaler.availableInputOutputFormatsMap value="IMPLEMENTATION_DEFINED,2,YCbCr_420_888,BLOB,YCbCr_420_888,2,YCbCr_420_888,BLOB"/> <!-- SHOULD NOT EDIT -->
++            <scaler.croppingType value="CENTER_ONLY"/> <!-- SHOULD NOT EDIT -->
++            <!-- Sensor Info -->
++            <sensor.info.colorFilterArrangement value="BGGR"/> <!-- COULD NOT EDIT, not unsed now -->
++            <sensor.info.physicalSize value="5.5,4.5"/> <!-- 4224x1.12um 3136x1.12um -->
++            <sensor.info.whiteLevel value="0"/> <!-- SHOULD NOT EDIT -->
++            <sensor.info.timestampSource value="UNKNOWN"/> <!-- SHOULD NOT EDIT -->
++            <!-- Sensor -->
++            <sensor.baseGainFactor value="0,1"/> <!-- SHOULD NOT EDIT -->
++            <sensor.blackLevelPattern value="0,0,0,0"/> <!-- SHOULD NOT EDIT -->
++            <sensor.orientation value="270"/> <!-- 0,90,180 or 270 -->
++            <sensor.profileHueSatMapDimensions value="0,0,0"/> <!-- SHOULD NOT EDIT -->
++            <sensor.availableTestPatternModes value="OFF,COLOR_BARS"/> <!-- SHOULD NOT EDIT -->
++            <!-- Info -->
++            <info.supportedHardwareLevel value="LIMITED"/> <!-- SHOULD NOT EDIT -->
++            <!-- shading -->
++            <!-- <shading.availableModes value="OFF"/> -->
++            <!-- Statistics Info -->
++            <statistics.info.availableFaceDetectModes value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <statistics.info.histogramBucketCount value="0"/> <!-- SHOULD NOT EDIT -->
++            <statistics.info.maxFaceCount value="0"/> <!-- SHOULD NOT EDIT -->
++            <statistics.info.availableHotPixelMapModes value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <statistics.info.availableLensShadingMapModes value="OFF"/> <!-- SHOULD NOT EDIT -->
++            <!-- Flash -->
++            <flash.colorTemperature value="0"/> <!-- SHOULD NOT EDIT -->
++            <!-- Flash info -->
++            <flash.info.available value="FALSE"/> <!-- TRUE if flash is available -->
++            <flash.info.chargeDuration value="1000000"/> <!-- SHOULD NOT EDIT -->
++            <flash.maxEnergy value="10"/> <!-- SHOULD NOT EDIT -->
++            <!-- Sync -->
++            <sync.maxLatency value="UNKNOWN"/>
++            <!-- maxCaptureStall -->
++            <reprocess.maxCaptureStall value="4"/> <!-- SHOULD NOT EDIT -->
++            <!-- Edge -->
++            <edge.availableEdgeModes value="OFF,FAST,HIGH_QUALITY"/> <!-- SHOULD NOT EDIT -->
++            <!-- Noise Reduction -->
++            <noiseReduction.availableNoiseReductionModes value="OFF,FAST,HIGH_QUALITY"/> <!-- SHOULD NOT EDIT -->
++
++        </Android_metadata>
++
++<!-- ******************PSL specific section start **************************************************************-->
++        <Hal_tuning_RKISP1> <!-- Parameters to tune the HAL and hacks for the HAL that are camera dependent -->
++            <supportTuningSize value="1600x1200"/> <!-- refer to IQ file -->
++            <forceAutoGenAndroidMetas value="false"/>
++        </Hal_tuning_RKISP1>
++
++        <Sensor_info_RKISP1> <!-- Information that parametrizes the behavior or qualities of the physical sensor -->
++            <sensorType value="SENSOR_TYPE_RAW"/> <!-- SENSOR_TYPE_SOC or SENSOR_TYPE_RAW -->
++            <frame.initialSkip value="0"/> <!-- skip frames when streaming on -->
++        </Sensor_info_RKISP1>
++    </Profiles>
++
+ 
+     <hal_tuning> <!-- Parameters to tune the HAL that are camera independent but common across PSL's -->
+         <!-- gfxHalToV4L2PixelFmtTable
+diff --git a/hardware/rockchip/camera/psl/rkisp1/ControlUnit.cpp b/hardware/rockchip/camera/psl/rkisp1/ControlUnit.cpp
+index d6a6a975bb..49b79ea54b 100755
+--- a/hardware/rockchip/camera/psl/rkisp1/ControlUnit.cpp
++++ b/hardware/rockchip/camera/psl/rkisp1/ControlUnit.cpp
+@@ -476,8 +476,7 @@ ControlUnit::init()
+ 
+     const CameraHWInfo* camHwInfo = PlatformData::getCameraHWInfo();
+     const struct SensorDriverDescriptor* sensorInfo = camHwInfo->getSensorDrvDes(mCameraId);
+-    if (cap->sensorType() == SENSOR_TYPE_SOC &&
+-        sensorInfo->mFlashNum > 0 &&
++    if (sensorInfo->mFlashNum > 0 &&
+         mFlashSupported) {
+         mSocCamFlashCtrUnit = std::unique_ptr<SocCamFlashCtrUnit>(
+                               new SocCamFlashCtrUnit(
+@@ -933,6 +932,13 @@ ControlUnit::processRequestForCapture(std::shared_ptr<RequestCtrlState> &reqStat
+ 
+             CameraMetadata tempCamMeta = *settings;
+ 
++            /* Drive the V4L2 flash LED (torch/flash) for RAW sensors as well */
++            if (mSocCamFlashCtrUnit.get()) {
++                int fl_ret = mSocCamFlashCtrUnit->setFlashSettings(settings);
++                if (fl_ret < 0)
++                    LOGE("%s:%d set flash settings failed", __FUNCTION__, __LINE__);
++            }
++
+             camera_metadata_ro_entry entry =
+                 settings->find(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER);
+             if (entry.count == 1) {
+diff --git a/hardware/rockchip/camera_engine_rkisp/interface/settings_processor.cpp b/hardware/rockchip/camera_engine_rkisp/interface/settings_processor.cpp
+index 2575210973..17f5ec2efb 100755
+--- a/hardware/rockchip/camera_engine_rkisp/interface/settings_processor.cpp
++++ b/hardware/rockchip/camera_engine_rkisp/interface/settings_processor.cpp
+@@ -360,6 +360,18 @@ SettingsProcessor::fillAeInputParams(const CameraMetadata *settings,
+         entry = settings->find(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER);
+         if (entry.count == 1) {
+             aeCtrl->aePreCaptureTrigger = entry.data.u8[0];
++            /*
++             * This ISP/3A version has no working flash precapture algorithm:
++             * once the AE state machine enters PRECAPTURE the AEC stays
++             * unconverged forever and the camera app blocks in
++             * waitForAEConvergence.  The flash LED is driven by the camera
++             * HAL through the V4L2 flash sub-device, so keep AE in its
++             * normal mode and ignore the precapture trigger.
++             */
++            if (aeCtrl->aePreCaptureTrigger == ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_START) {
++                aeCtrl->aePreCaptureTrigger = ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE;
++                LOGD("@%s: ignore AE precapture trigger (HAL drives flash LED)", __FUNCTION__);
++            }
+         }
+     }
+     return XCAM_RETURN_NO_ERROR;
+diff --git a/hardware/rockchip/camera_engine_rkisp/modules/isp/rkiq_handler.cpp b/hardware/rockchip/camera_engine_rkisp/modules/isp/rkiq_handler.cpp
+index 0435cf573e..286c01cdd0 100755
+--- a/hardware/rockchip/camera_engine_rkisp/modules/isp/rkiq_handler.cpp
++++ b/hardware/rockchip/camera_engine_rkisp/modules/isp/rkiq_handler.cpp
+@@ -390,13 +390,14 @@ AiqAeHandler::processAeMetaResults(AecResult_t aec_results, X3aResultList &outpu
+     if (entry.count == 1 &&
+         aec_results.flashModeState != AEC_FLASH_PREFLASH &&
+         aec_results.flashModeState != AEC_FLASH_MAINFLASH) {
++        /*
++         * The still-capture flash sync state machine relies on entering
++         * PRECAPTURE/UC_PRE_CAPTRUE which is not functional on this 3A
++         * version.  The camera HAL drives the flash LED directly, so never
++         * ask the HAL to wait for an ISP/3A flash sync handshake.
++         */
+         uint8_t stillcap_sync = false;
+-        if (entry.data.u8[0] == ANDROID_CONTROL_AE_MODE_ON_ALWAYS_FLASH ||
+-            (entry.data.u8[0] == ANDROID_CONTROL_AE_MODE_ON_AUTO_FLASH &&
+-            aec_results.require_flash))
+-            stillcap_sync = true;
+-        else
+-            stillcap_sync = false;
++        (void)entry;
+         metadata->update(RKCAMERA3_PRIVATEDATA_STILLCAP_SYNC_NEEDED,
+                          &stillcap_sync, 1);
+     }
+diff --git a/hardware/rockchip/gps/TD1030HAL/tdgnss.conf b/hardware/rockchip/gps/TD1030HAL/tdgnss.conf
+index d5489f90db..f1b10f5cf3 100755
+--- a/hardware/rockchip/gps/TD1030HAL/tdgnss.conf
++++ b/hardware/rockchip/gps/TD1030HAL/tdgnss.conf
+@@ -1,4 +1,4 @@
+-UART_DRIVER=/dev/ttyS4
++UART_DRIVER=/dev/ttyS3
+ UART_BAUD_RATE=9600
+ BDPRNADD=200
+ GNSS_MODE=3
+diff --git a/hardware/rockchip/light_aidl/Lights.cpp b/hardware/rockchip/light_aidl/Lights.cpp
+index 4fadbc64f5..bcc20971b4 100644
+--- a/hardware/rockchip/light_aidl/Lights.cpp
++++ b/hardware/rockchip/light_aidl/Lights.cpp
+@@ -224,7 +224,7 @@ ndk::ScopedAStatus Lights::getLights(std::vector<HwLight>* lights) {
+ void Lights::addLight(int const ordinal, LightType const type) {
+     ALOGI("addLight: %s", getDriverPath(type));
+     HwLight light{};
+-    light.id = _lights.size();
++    light.id = static_cast<int>(type);
+     light.ordinal = ordinal;
+     light.type = type;
+     _lights.emplace_back(light);
+diff --git a/hardware/rockchip/power_aidl/Power.cpp b/hardware/rockchip/power_aidl/Power.cpp
+index 36d12fea40..df3c43f72a 100644
+--- a/hardware/rockchip/power_aidl/Power.cpp
++++ b/hardware/rockchip/power_aidl/Power.cpp
+@@ -115,6 +115,16 @@ ClusterInfo::ClusterInfo(const ClusterType type, const std::string& clust) : _ty
+     }
+     sysfs_read(minPath, &_minFreq);
+     sysfs_read(maxPath, &_maxFreq);
++    /*
++     * 1r1b-m10: keep the GPU at 800 MHz and the big CPU cluster at >= 1008 MHz
++     * when a power-hint boost ends (setPerformance(false) restores _minFreq).
++     * Without this the SoC drops to the hardware minimum (408 MHz / 200 MHz
++     * GPU) right after every app launch and the UI janks.
++     */
++    if (type == ClusterType::GPU && atoi(_minFreq.c_str()) < 800000000)
++        _minFreq = "800000000";
++    if (type == ClusterType::CPU && clust == "policy4" && atoi(_minFreq.c_str()) < 1008000)
++        _minFreq = "1008000";
+     sysfs_read(_govPath, &_govDefault);
+     ALOGI("Registered: %s", toString().c_str());
+ }
+diff --git a/mkcombinedroot/configs/rk3399.config b/mkcombinedroot/configs/rk3399.config
+index 0d66674951..044883c3cc 100644
+--- a/mkcombinedroot/configs/rk3399.config
++++ b/mkcombinedroot/configs/rk3399.config
+@@ -4,3 +4,5 @@ CONFIG_MALI_MIDGARD=y
+ # CONFIG_MALI_PLATFORM_NAME is not set
+ # CONFIG_MALI_BIFROST_EXPERT is not set
+ # CONFIG_MALI_BIFROST_DEBUG is not set
++CONFIG_SND_SOC_TAS5805M=y
++CONFIG_LEDS_MUTE=y
+diff --git a/vendor/rockchip/common/apps/apps.mk b/vendor/rockchip/common/apps/apps.mk
+index 920a1f5daf..665bc41697 100755
+--- a/vendor/rockchip/common/apps/apps.mk
++++ b/vendor/rockchip/common/apps/apps.mk
+@@ -1,14 +1,6 @@
+ # rpdzkj apk
+ PRODUCT_PACKAGES += \
+-        ComAssistant \
+-        DoubleCameraTest \
+-        GPSTest \
+         Presentation \
+-        RpGpio \
+-        TDGPSTest \
+-	RKDeviceTest	\
+-	CalculateTest2-no-Broadcast-release-v1 \
+-        RKNN_YOLO_Demo \
+         ethernet
+ 
+ PRODUCT_PACKAGES += \
+@@ -77,11 +69,9 @@ ifeq ($(strip $(BOARD_HAS_STRESSTEST_APP)), true)
+ 
+ ifneq ($(filter atv box, $(strip $(TARGET_BOARD_PLATFORM_PRODUCT))), )
+ PRODUCT_PACKAGES += \
+-    RKDeviceTest
+ 
+ else
+ PRODUCT_PACKAGES += \
+-    DeviceTest
+ 
+ endif
+ endif

@@ -1,0 +1,18 @@
+{
+  "final_md5": "d67f5c8e6872e0ade1a6f60570c35800",
+  "final_size": 1773003224,
+  "final_source_basename": "update-1r1b-m10-android13-lcd-20261220-193028.img",
+  "build_time": "2026年 12月 20日 星期日 19:30:28 CST",
+  "done_time": "2026年 12月 20日 星期日 19:30:37 CST",
+  "boot_md5": "ceb2ee1863e8c3bacad1ab10046aaeec",
+  "recovery_md5": "00761504736dcd28877ecb4812a326ec",
+  "resource_md5": "b96ca7e62853a83c88bd368198eaf6fa",
+  "uboot_md5": "0f4a7d9560a390c4ccbffc678b50ebbe",
+  "super_md5": "860aa48e0e0782db07a2a1841bc67805",
+  "mod_8188_size": 3013144,
+  "mod_8188_md5": "984b357fb01f90dccbf8839e2960ff08",
+  "mod_8821_size": 3892224,
+  "mod_8821_md5": "1db61c2fbfdd7284b0f198643174b765",
+  "mod_bt_size": 108656,
+  "mod_bt_md5": "49830cd288fd0c9f9dfa78d491a14ae0"
+}

@@ -1,0 +1,76 @@
+ build/make/core/sysprop.mk                         |   3 +
+ device/rockchip/common/modules/make_boot.mk        |   9 +
+ device/rockchip/common/rootdir/init.insmod.cfg     |   3 +
+ .../common/rootdir/init.recovery.rk30board.rc      |   9 +
+ device/rockchip/common/rootdir/init.rockchip.rc    |  11 +
+ device/rockchip/common/rootdir/rootdir.mk          |   4 +
+ device/rockchip/common/rootdir/ueventd.rockchip.rc |   1 +
+ device/rockchip/rk3399/BoardConfig.mk              |   2 +-
+ device/rockchip/rk3399/device.mk                   |   3 +-
+ device/rockchip/rk3399/init.rk3399.rc              |   4 +
+ .../frameworks/base/core/res/res/values/config.xml |   8 +-
+ device/rockchip/rk3399/rk3399_t/rk3399_t.mk        |  33 +-
+ .../interface/settings_processor.cpp               |  15 +-
+ .../ipc_server/socket_server.cpp                   |   7 +-
+ external/wifi_driver/Makefile                      |   8 +
+ .../java/com/android/server/SystemServer.java      |   6 +-
+ .../opt/net/wifi/libwifi_hal/rk_wifi_ctrl.cpp      |  57 ++-
+ .../camera/provider/2.4/default/service.cpp        |   3 +
+ hardware/realtek/rtkbt/rtkbt.mk                    |   5 +-
+ hardware/rockchip/audio/tinyalsa_hal/audio_hw.c    |  25 +-
+ .../tinyalsa_hal/codec_config/rt5651_config.h      |  36 ++
+ .../camera/common/v4l2dev/v4l2subdevice.cpp        |  14 +
+ .../camera/etc/camera/camera3_profiles_rk3399.xml  | 508 +++++++++++++++++++++
+ .../rockchip/camera/psl/rkisp1/ControlUnit.cpp     |  10 +-
+ .../interface/settings_processor.cpp               |  12 +
+ .../modules/isp/rkiq_handler.cpp                   |  13 +-
+ hardware/rockchip/gps/TD1030HAL/tdgnss.conf        |   2 +-
+ hardware/rockchip/light_aidl/Lights.cpp            |   2 +-
+ hardware/rockchip/power_aidl/Power.cpp             |  10 +
+ .../arm64/boot/dts/rockchip/rk3399/king-rk3399.dts |   2 +-
+ kernel-5.10/arch/arm64/configs/rockchip_defconfig  |   1 +
+ kernel-5.10/drivers/bluetooth/btusb.c              |   7 +
+ kernel-5.10/drivers/clk/rockchip/clk-rk3399.c      |   8 +-
+ kernel-5.10/drivers/crypto/Kconfig                 |   2 +
+ kernel-5.10/drivers/crypto/Makefile                |   2 +
+ .../drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c  |  17 +
+ kernel-5.10/drivers/gpu/drm/panel/panel-simple.c   |  33 ++
+ .../gpu/drm/rockchip/dw-mipi-dsi-rockchip.c        |  16 +-
+ kernel-5.10/drivers/input/misc/Makefile            |   2 +
+ .../input/touchscreen/focaltech_touch/Makefile     |   3 +-
+ .../touchscreen/focaltech_touch/focaltech_core.c   | 126 +++--
+ .../touchscreen/focaltech_touch/focaltech_core.h   |   3 +
+ kernel-5.10/drivers/input/touchscreen/wacom_i2c.c  | 199 ++++++--
+ kernel-5.10/drivers/leds/Kconfig                   |   9 +
+ kernel-5.10/drivers/leds/Makefile                  |   1 +
+ kernel-5.10/drivers/media/i2c/Kconfig              |  16 +
+ kernel-5.10/drivers/media/i2c/Makefile             |   2 +
+ kernel-5.10/drivers/media/i2c/gc2375h.c            |  23 +-
+ kernel-5.10/drivers/media/i2c/imx258.c             |  33 +-
+ kernel-5.10/drivers/phy/rockchip/Makefile          |   1 -
+ .../drivers/phy/rockchip/phy-rockchip-mipi-rx.c    |  90 ++--
+ kernel-5.10/drivers/power/supply/rk818_battery.c   | 123 ++++-
+ kernel-5.10/drivers/power/supply/rk818_charger.c   | 195 +++++++-
+ kernel-5.10/drivers/usb/dwc3/core.c                |   3 +-
+ kernel-5.10/drivers/usb/dwc3/gadget.c              |   7 +
+ kernel-5.10/include/drm/bridge/dw_mipi_dsi.h       |   7 +-
+ kernel-5.10/sound/soc/codecs/Kconfig               |   7 +
+ kernel-5.10/sound/soc/codecs/Makefile              |   2 +
+ kernel-5.10/sound/soc/codecs/rt5651.c              |   2 +
+ mkcombinedroot/configs/rk3399.config               |   2 +
+ u-boot/arch/arm/dts/Makefile                       |   1 +
+ u-boot/arch/arm/mach-rockchip/boot_rkimg.c         |  43 +-
+ u-boot/drivers/power/charge_animation.c            | 125 ++++-
+ u-boot/drivers/video/drm/dw_mipi_dsi.c             |  14 +-
+ u-boot/drivers/video/drm/rockchip_crtc.c           |  16 +-
+ u-boot/drivers/video/drm/rockchip_display.c        |   5 +-
+ u-boot/drivers/video/drm/rockchip_panel.c          |  30 ++
+ u-boot/tools/images/battery_0.bmp                  | Bin 6170 -> 55078 bytes
+ u-boot/tools/images/battery_1.bmp                  | Bin 6300 -> 55078 bytes
+ u-boot/tools/images/battery_2.bmp                  | Bin 6300 -> 55078 bytes
+ u-boot/tools/images/battery_3.bmp                  | Bin 6300 -> 55078 bytes
+ u-boot/tools/images/battery_4.bmp                  | Bin 6300 -> 55078 bytes
+ u-boot/tools/images/battery_5.bmp                  | Bin 6196 -> 55078 bytes
+ u-boot/tools/images/battery_fail.bmp               | Bin 6680 -> 55078 bytes
+ vendor/rockchip/common/apps/apps.mk                |  10 -
+ 75 files changed, 1697 insertions(+), 314 deletions(-)

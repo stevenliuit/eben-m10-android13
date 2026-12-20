@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1r1b-m10: sane display defaults.  device/rockchip/common/device.mk adds
+     device/rockchip/common/overlay_screenoff which sets def_screen_off_timeout
+     to 0x7fffffff ("never"); that overlay is filtered out in rk3399_t.mk. -->
+<resources>
+    <!-- 2 minutes -->
+    <integer name="def_screen_off_timeout">120000</integer>
+    <!-- 178/255 = 70% -->
+    <integer name="def_screen_brightness">178</integer>
+    <bool name="def_screen_brightness_automatic_mode">false</bool>
+    <!-- kept from the common overlay we drop -->
+    <string name="def_immersive_mode_confirmations" translatable="false">confirmed</string>
+</resources>

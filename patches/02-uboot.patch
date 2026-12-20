@@ -1,0 +1,395 @@
+diff --git a/u-boot/arch/arm/dts/Makefile b/u-boot/arch/arm/dts/Makefile
+index 0fcc630db7..f18250b157 100644
+--- a/u-boot/arch/arm/dts/Makefile
++++ b/u-boot/arch/arm/dts/Makefile
+@@ -51,6 +51,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += \
+ 	rk3368-sheep.dtb \
+ 	rk3368-geekbox.dtb \
+ 	rk3368-px5-evb.dtb \
++	rk3399-1r1b-m10.dtb \
+ 	rk3399-evb.dtb \
+ 	rk3399-firefly.dtb \
+ 	rk3399-puma-ddr1333.dtb \
+diff --git a/u-boot/arch/arm/mach-rockchip/boot_rkimg.c b/u-boot/arch/arm/mach-rockchip/boot_rkimg.c
+index 3e133fbc72..019dd7b945 100644
+--- a/u-boot/arch/arm/mach-rockchip/boot_rkimg.c
++++ b/u-boot/arch/arm/mach-rockchip/boot_rkimg.c
+@@ -326,27 +326,34 @@ __weak int rockchip_dnl_key_pressed(void)
+ 
+ void setup_download_mode(void)
+ {
+-	int vbus = 1; /* Assumed 1 in case of no rockusb */
++	unsigned int adcval = 0xffff;
++	int ret;
+ 
+ 	boot_devtype_init();
+ 
+-	if (rockchip_dnl_key_pressed() || is_hotkey(HK_ROCKUSB_DNL)) {
+-		printf("download %skey pressed... ",
+-		       is_hotkey(HK_ROCKUSB_DNL) ? "hot" : "");
+-#ifdef CONFIG_CMD_ROCKUSB
+-		vbus = rockchip_u2phy_vbus_detect();
+-#endif
+-		if (vbus > 0) {
+-			printf("%sentering download mode...\n",
+-			       IS_ENABLED(CONFIG_CMD_ROCKUSB) ?
+-			       "" : "no rockusb, ");
+-
+-			/* try rockusb download and brom download */
+-			run_command("download", 0);
+-		} else {
+-			printf("entering recovery mode!\n");
+-			env_set("reboot_mode", "recovery-key");
+-		}
++	/*
++	 * 1r1b-m10: tell VOL+/VOL- apart by the raw SARADC value (channel 1).
++	 *   VOL+ -> loader / download
++	 *   VOL- -> recovery
++	 * Idle (no key) reads ~1018; a key press reads < 0x100.
++	 */
++	ret = adc_channel_single_shot("saradc", 1, &adcval);
++	if (ret) {
++		printf("read saradc key failed: %d\n", ret);
++		adcval = 0xffff;
++	} else {
++		printf("adc key value = %u\n", adcval);
++	}
++
++	if (adcval <= 31) {
++		printf("vol+ pressed, entering download mode...\n");
++		/* try rockusb download and brom download */
++		run_command("download", 0);
++	} else if (adcval < 700) {
++		printf("vol- pressed, entering recovery mode!\n");
++		env_set("reboot_mode", "recovery-key");
++	} else if (is_hotkey(HK_ROCKUSB_DNL)) {
++		run_command("download", 0);
+ 	} else if (is_hotkey(HK_FASTBOOT)) {
+ 		env_set("reboot_mode", "fastboot");
+ 	}
+diff --git a/u-boot/drivers/power/charge_animation.c b/u-boot/drivers/power/charge_animation.c
+index 63c99a7829..8c406da882 100644
+--- a/u-boot/drivers/power/charge_animation.c
++++ b/u-boot/drivers/power/charge_animation.c
+@@ -73,12 +73,107 @@ struct charge_animation_priv {
+  * 2. You must set the failed image as last one and soc = -1 !!!
+  */
+ static const struct charge_image image[] = {
+-	{ .name = "battery_0.bmp", .soc = 5, .period = 600 },
+-	{ .name = "battery_1.bmp", .soc = 20, .period = 600 },
+-	{ .name = "battery_2.bmp", .soc = 40, .period = 600 },
+-	{ .name = "battery_3.bmp", .soc = 60, .period = 600 },
+-	{ .name = "battery_4.bmp", .soc = 80, .period = 600 },
+-	{ .name = "battery_5.bmp", .soc = 100, .period = 600 },
++	{ .name = "battery_0.bmp", .soc = 0, .period = 800 },
++	{ .name = "battery_1.bmp", .soc = 1, .period = 800 },
++	{ .name = "battery_2.bmp", .soc = 2, .period = 800 },
++	{ .name = "battery_3.bmp", .soc = 3, .period = 800 },
++	{ .name = "battery_4.bmp", .soc = 4, .period = 800 },
++	{ .name = "battery_5.bmp", .soc = 5, .period = 800 },
++	{ .name = "battery_6.bmp", .soc = 6, .period = 800 },
++	{ .name = "battery_7.bmp", .soc = 7, .period = 800 },
++	{ .name = "battery_8.bmp", .soc = 8, .period = 800 },
++	{ .name = "battery_9.bmp", .soc = 9, .period = 800 },
++	{ .name = "battery_10.bmp", .soc = 10, .period = 800 },
++	{ .name = "battery_11.bmp", .soc = 11, .period = 800 },
++	{ .name = "battery_12.bmp", .soc = 12, .period = 800 },
++	{ .name = "battery_13.bmp", .soc = 13, .period = 800 },
++	{ .name = "battery_14.bmp", .soc = 14, .period = 800 },
++	{ .name = "battery_15.bmp", .soc = 15, .period = 800 },
++	{ .name = "battery_16.bmp", .soc = 16, .period = 800 },
++	{ .name = "battery_17.bmp", .soc = 17, .period = 800 },
++	{ .name = "battery_18.bmp", .soc = 18, .period = 800 },
++	{ .name = "battery_19.bmp", .soc = 19, .period = 800 },
++	{ .name = "battery_20.bmp", .soc = 20, .period = 800 },
++	{ .name = "battery_21.bmp", .soc = 21, .period = 800 },
++	{ .name = "battery_22.bmp", .soc = 22, .period = 800 },
++	{ .name = "battery_23.bmp", .soc = 23, .period = 800 },
++	{ .name = "battery_24.bmp", .soc = 24, .period = 800 },
++	{ .name = "battery_25.bmp", .soc = 25, .period = 800 },
++	{ .name = "battery_26.bmp", .soc = 26, .period = 800 },
++	{ .name = "battery_27.bmp", .soc = 27, .period = 800 },
++	{ .name = "battery_28.bmp", .soc = 28, .period = 800 },
++	{ .name = "battery_29.bmp", .soc = 29, .period = 800 },
++	{ .name = "battery_30.bmp", .soc = 30, .period = 800 },
++	{ .name = "battery_31.bmp", .soc = 31, .period = 800 },
++	{ .name = "battery_32.bmp", .soc = 32, .period = 800 },
++	{ .name = "battery_33.bmp", .soc = 33, .period = 800 },
++	{ .name = "battery_34.bmp", .soc = 34, .period = 800 },
++	{ .name = "battery_35.bmp", .soc = 35, .period = 800 },
++	{ .name = "battery_36.bmp", .soc = 36, .period = 800 },
++	{ .name = "battery_37.bmp", .soc = 37, .period = 800 },
++	{ .name = "battery_38.bmp", .soc = 38, .period = 800 },
++	{ .name = "battery_39.bmp", .soc = 39, .period = 800 },
++	{ .name = "battery_40.bmp", .soc = 40, .period = 800 },
++	{ .name = "battery_41.bmp", .soc = 41, .period = 800 },
++	{ .name = "battery_42.bmp", .soc = 42, .period = 800 },
++	{ .name = "battery_43.bmp", .soc = 43, .period = 800 },
++	{ .name = "battery_44.bmp", .soc = 44, .period = 800 },
++	{ .name = "battery_45.bmp", .soc = 45, .period = 800 },
++	{ .name = "battery_46.bmp", .soc = 46, .period = 800 },
++	{ .name = "battery_47.bmp", .soc = 47, .period = 800 },
++	{ .name = "battery_48.bmp", .soc = 48, .period = 800 },
++	{ .name = "battery_49.bmp", .soc = 49, .period = 800 },
++	{ .name = "battery_50.bmp", .soc = 50, .period = 800 },
++	{ .name = "battery_51.bmp", .soc = 51, .period = 800 },
++	{ .name = "battery_52.bmp", .soc = 52, .period = 800 },
++	{ .name = "battery_53.bmp", .soc = 53, .period = 800 },
++	{ .name = "battery_54.bmp", .soc = 54, .period = 800 },
++	{ .name = "battery_55.bmp", .soc = 55, .period = 800 },
++	{ .name = "battery_56.bmp", .soc = 56, .period = 800 },
++	{ .name = "battery_57.bmp", .soc = 57, .period = 800 },
++	{ .name = "battery_58.bmp", .soc = 58, .period = 800 },
++	{ .name = "battery_59.bmp", .soc = 59, .period = 800 },
++	{ .name = "battery_60.bmp", .soc = 60, .period = 800 },
++	{ .name = "battery_61.bmp", .soc = 61, .period = 800 },
++	{ .name = "battery_62.bmp", .soc = 62, .period = 800 },
++	{ .name = "battery_63.bmp", .soc = 63, .period = 800 },
++	{ .name = "battery_64.bmp", .soc = 64, .period = 800 },
++	{ .name = "battery_65.bmp", .soc = 65, .period = 800 },
++	{ .name = "battery_66.bmp", .soc = 66, .period = 800 },
++	{ .name = "battery_67.bmp", .soc = 67, .period = 800 },
++	{ .name = "battery_68.bmp", .soc = 68, .period = 800 },
++	{ .name = "battery_69.bmp", .soc = 69, .period = 800 },
++	{ .name = "battery_70.bmp", .soc = 70, .period = 800 },
++	{ .name = "battery_71.bmp", .soc = 71, .period = 800 },
++	{ .name = "battery_72.bmp", .soc = 72, .period = 800 },
++	{ .name = "battery_73.bmp", .soc = 73, .period = 800 },
++	{ .name = "battery_74.bmp", .soc = 74, .period = 800 },
++	{ .name = "battery_75.bmp", .soc = 75, .period = 800 },
++	{ .name = "battery_76.bmp", .soc = 76, .period = 800 },
++	{ .name = "battery_77.bmp", .soc = 77, .period = 800 },
++	{ .name = "battery_78.bmp", .soc = 78, .period = 800 },
++	{ .name = "battery_79.bmp", .soc = 79, .period = 800 },
++	{ .name = "battery_80.bmp", .soc = 80, .period = 800 },
++	{ .name = "battery_81.bmp", .soc = 81, .period = 800 },
++	{ .name = "battery_82.bmp", .soc = 82, .period = 800 },
++	{ .name = "battery_83.bmp", .soc = 83, .period = 800 },
++	{ .name = "battery_84.bmp", .soc = 84, .period = 800 },
++	{ .name = "battery_85.bmp", .soc = 85, .period = 800 },
++	{ .name = "battery_86.bmp", .soc = 86, .period = 800 },
++	{ .name = "battery_87.bmp", .soc = 87, .period = 800 },
++	{ .name = "battery_88.bmp", .soc = 88, .period = 800 },
++	{ .name = "battery_89.bmp", .soc = 89, .period = 800 },
++	{ .name = "battery_90.bmp", .soc = 90, .period = 800 },
++	{ .name = "battery_91.bmp", .soc = 91, .period = 800 },
++	{ .name = "battery_92.bmp", .soc = 92, .period = 800 },
++	{ .name = "battery_93.bmp", .soc = 93, .period = 800 },
++	{ .name = "battery_94.bmp", .soc = 94, .period = 800 },
++	{ .name = "battery_95.bmp", .soc = 95, .period = 800 },
++	{ .name = "battery_96.bmp", .soc = 96, .period = 800 },
++	{ .name = "battery_97.bmp", .soc = 97, .period = 800 },
++	{ .name = "battery_98.bmp", .soc = 98, .period = 800 },
++	{ .name = "battery_99.bmp", .soc = 99, .period = 800 },
++	{ .name = "battery_100.bmp", .soc = 100, .period = 800 },
+ 	{ .name = "battery_fail.bmp", .soc = -1, .period = 1000 },
+ };
+ 
+@@ -652,8 +747,15 @@ static int charge_animation_show(struct udevice *dev)
+ 		return 0;
+ 	}
+ 
+-	/* Enter android charge, set property for kernel */
+-	if (pdata->android_charge) {
++	/*
++	 * M10: the micro-USB debug cable is detected by the RK818 as
++	 * "USB_CHARGER" (boot mode reads as "None"), so this path would set
++	 * androidboot.mode=charger and boot the charge-only UI. That UI then
++	 * auto-shuts-down after 10s ("device unplugged", fusb302 probe failed),
++	 * so the tablet never reaches Android. Always boot normal Android; keep
++	 * the low-power charge/shutdown protection above intact.
++	 */
++	if (0 && pdata->android_charge) {
+ 		env_update("bootargs", "androidboot.mode=charger");
+ 		printf("Android charge mode\n");
+ 	}
+@@ -916,12 +1018,11 @@ show_images:
+ 
+ 		mdelay(5);
+ 
+-		/* It's time to show next image ? */
++		/* Re-read SOC each period and always show the current level
++		 * (the numeric battery images), instead of cycling up to 100%. */
+ 		if (get_timer(show_start) > image[show_idx].period) {
+ 			show_start = get_timer(0);
+-			show_idx++;
+-			if (show_idx > IMAGE_SOC_100_IDX(image_num))
+-				show_idx = IMAGE_RECALC_IDX;
++			show_idx = IMAGE_RECALC_IDX;
+ 		}
+ 
+ 		debug("step4 (%d)... \n", screen_on);
+diff --git a/u-boot/drivers/video/drm/dw_mipi_dsi.c b/u-boot/drivers/video/drm/dw_mipi_dsi.c
+index bf337f7bfa..08d8e9e0ad 100644
+--- a/u-boot/drivers/video/drm/dw_mipi_dsi.c
++++ b/u-boot/drivers/video/drm/dw_mipi_dsi.c
+@@ -913,8 +913,10 @@ static void dw_mipi_dsi_enable(struct dw_mipi_dsi *dsi)
+ 
+ 	dsi_write(dsi, DSI_PWR_UP, POWERUP);
+ 
+-	if (dsi->slave)
++	if (dsi->slave) {
++		udelay(5000);
+ 		dw_mipi_dsi_enable(dsi->slave);
++	}
+ }
+ 
+ static void dw_mipi_dsi_disable(struct dw_mipi_dsi *dsi)
+@@ -1118,7 +1120,12 @@ static int dw_mipi_dsi_connector_init(struct rockchip_connector *conn, struct di
+ 	}
+ #endif
+ 
+-	if (dsi->lanes > 4) {
++	/*
++	 * Dual channel: the U-Boot DT style asks for more than 4 lanes on the
++	 * panel (dsi,lanes = <8>); the kernel RK3399 DT keeps dsi,lanes = <4>
++	 * and points "rockchip,dual-channel" at the slave DSI controller.
++	 */
++	if (dsi->lanes > 4 || dev_read_bool(conn->dev, "rockchip,dual-channel")) {
+ 		struct udevice *dev;
+ 		int ret;
+ 
+@@ -1138,7 +1145,8 @@ static int dw_mipi_dsi_connector_init(struct rockchip_connector *conn, struct di
+ 		if (!dsi->slave)
+ 			return -ENODEV;
+ 
+-		dsi->lanes /= 2;
++		if (dsi->lanes > 4)
++			dsi->lanes /= 2;
+ 		dsi->slave->lanes = dsi->lanes;
+ 		dsi->slave->format = dsi->format;
+ 		dsi->slave->mode_flags = dsi->mode_flags;
+diff --git a/u-boot/drivers/video/drm/rockchip_crtc.c b/u-boot/drivers/video/drm/rockchip_crtc.c
+index 447bbf6bb3..5f2610060c 100644
+--- a/u-boot/drivers/video/drm/rockchip_crtc.c
++++ b/u-boot/drivers/video/drm/rockchip_crtc.c
+@@ -204,12 +204,16 @@ static int rockchip_vop_probe(struct udevice *dev)
+ 	struct udevice *child;
+ 	int ret;
+ 
+-	/* Process 'assigned-{clocks/clock-parents/clock-rates}' properties */
++	/*
++	 * Process 'assigned-{clocks/clock-parents/clock-rates}' properties.
++	 * U-Boot runs the display stack with the kernel DT whose assigned-clocks
++	 * may name clocks the U-Boot clock driver does not implement (rk3399:
++	 * DCLK_VOP0_DIV / DCLK_VOP0_FRAC).  That is not fatal: the VOP driver
++	 * programs dclk_vop from the display mode later.
++	 */
+ 	ret = clk_set_defaults(dev);
+-	if (ret) {
+-		dev_err(dev, "%s clk_set_defaults failed %d\n", __func__, ret);
+-		return ret;
+-	}
++	if (ret)
++		debug("%s clk_set_defaults ignored %d\n", __func__, ret);
+ 
+ 	for (device_find_first_child(dev, &child);
+ 	     child;
+@@ -220,7 +224,7 @@ static int rockchip_vop_probe(struct udevice *dev)
+ 
+ 		ret = clk_set_defaults(child);
+ 		if (ret)
+-			return ret;
++			debug("%s child clk_set_defaults ignored %d\n", __func__, ret);
+ 	}
+ 
+ 	return 0;
+diff --git a/u-boot/drivers/video/drm/rockchip_display.c b/u-boot/drivers/video/drm/rockchip_display.c
+index 2eb9112019..67281c69b5 100644
+--- a/u-boot/drivers/video/drm/rockchip_display.c
++++ b/u-boot/drivers/video/drm/rockchip_display.c
+@@ -1929,7 +1929,10 @@ static int rockchip_display_probe(struct udevice *dev)
+ 
+ 		ret = ofnode_read_u32_default(s->crtc_state.node,
+ 					      "rockchip,dual-channel-swap", 0);
+-		s->crtc_state.dual_channel_swap = ret;
++		/* the kernel DT uses the boolean form: rockchip,dual-channel-swap; */
++		s->crtc_state.dual_channel_swap =
++			ret || ofnode_read_bool(s->crtc_state.node,
++						"rockchip,dual-channel-swap");
+ 
+ 		if (connector_phy_init(conn, data)) {
+ 			printf("Warn: Failed to init phy drivers\n");
+diff --git a/u-boot/drivers/video/drm/rockchip_panel.c b/u-boot/drivers/video/drm/rockchip_panel.c
+index 9ddb4d8196..3c84c6e79e 100644
+--- a/u-boot/drivers/video/drm/rockchip_panel.c
++++ b/u-boot/drivers/video/drm/rockchip_panel.c
+@@ -46,6 +46,7 @@ struct rockchip_panel_plat {
+ 	bool power_invert;
+ 	u32 bus_format;
+ 	unsigned int bpc;
++	bool display_on_after_video;
+ 
+ 	struct {
+ 		unsigned int prepare;
+@@ -68,6 +69,8 @@ struct rockchip_panel_priv {
+ 	struct spi_slave *spi_slave;
+ 	struct gpio_desc enable_gpio;
+ 	struct gpio_desc reset_gpio;
++	struct gpio_desc avdden_gpio;
++	struct gpio_desc aveeen_gpio;
+ 
+ 	int cmd_type;
+ 	struct gpio_desc spi_sdi_gpio;
+@@ -305,6 +308,11 @@ static void panel_simple_prepare(struct rockchip_panel *panel)
+ 	if (priv->power_supply)
+ 		regulator_set_enable(priv->power_supply, !plat->power_invert);
+ 
++	if (dm_gpio_is_valid(&priv->avdden_gpio))
++		dm_gpio_set_value(&priv->avdden_gpio, 1);
++	if (dm_gpio_is_valid(&priv->aveeen_gpio))
++		dm_gpio_set_value(&priv->aveeen_gpio, 1);
++
+ 	if (dm_gpio_is_valid(&priv->enable_gpio))
+ 		dm_gpio_set_value(&priv->enable_gpio, 1);
+ 
+@@ -368,6 +376,11 @@ static void panel_simple_unprepare(struct rockchip_panel *panel)
+ 	if (dm_gpio_is_valid(&priv->enable_gpio))
+ 		dm_gpio_set_value(&priv->enable_gpio, 0);
+ 
++	if (dm_gpio_is_valid(&priv->avdden_gpio))
++		dm_gpio_set_value(&priv->avdden_gpio, 0);
++	if (dm_gpio_is_valid(&priv->aveeen_gpio))
++		dm_gpio_set_value(&priv->aveeen_gpio, 0);
++
+ 	if (priv->power_supply)
+ 		regulator_set_enable(priv->power_supply, plat->power_invert);
+ 
+@@ -388,6 +401,7 @@ static void panel_simple_enable(struct rockchip_panel *panel)
+ 	if (plat->delay.enable)
+ 		mdelay(plat->delay.enable);
+ 
++
+ 	if (priv->backlight)
+ 		backlight_enable(priv->backlight);
+ 
+@@ -426,6 +440,8 @@ static int rockchip_panel_ofdata_to_platdata(struct udevice *dev)
+ 	int ret;
+ 
+ 	plat->power_invert = dev_read_bool(dev, "power-invert");
++	plat->display_on_after_video =
++		dev_read_bool(dev, "panel-display-on-after-video");
+ 
+ 	plat->delay.prepare = dev_read_u32_default(dev, "prepare-delay-ms", 0);
+ 	plat->delay.unprepare = dev_read_u32_default(dev, "unprepare-delay-ms", 0);
+@@ -497,6 +513,20 @@ static int rockchip_panel_probe(struct udevice *dev)
+ 		return ret;
+ 	}
+ 
++	/* panel bias rails (E人E本 M10: gpio2 27/28), must be on before init cmds */
++	ret = gpio_request_by_name(dev, "avdden-gpios", 0,
++				   &priv->avdden_gpio, GPIOD_IS_OUT);
++	if (ret && ret != -ENOENT) {
++		printf("%s: Cannot get avdden GPIO: %d\n", __func__, ret);
++		return ret;
++	}
++	ret = gpio_request_by_name(dev, "aveeen-gpios", 0,
++				   &priv->aveeen_gpio, GPIOD_IS_OUT);
++	if (ret && ret != -ENOENT) {
++		printf("%s: Cannot get aveeen GPIO: %d\n", __func__, ret);
++		return ret;
++	}
++
+ 	ret = uclass_get_device_by_phandle(UCLASS_PANEL_BACKLIGHT, dev,
+ 					   "backlight", &priv->backlight);
+ 	if (ret && ret != -ENOENT) {

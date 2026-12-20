@@ -1,0 +1,1841 @@
+diff --git a/kernel-5.10/arch/arm64/boot/dts/rockchip/rk3399/king-rk3399.dts b/kernel-5.10/arch/arm64/boot/dts/rockchip/rk3399/king-rk3399.dts
+index 25ec4a8d7d..2d0844c7be 100755
+--- a/kernel-5.10/arch/arm64/boot/dts/rockchip/rk3399/king-rk3399.dts
++++ b/kernel-5.10/arch/arm64/boot/dts/rockchip/rk3399/king-rk3399.dts
+@@ -39,7 +39,7 @@
+ //#include "rp-lcd-mipi-8-800-1280.dtsi"
+ //#include "rp-lcd-mipi-8-800-1280-new.dtsi"
+ //#include "rp-lcd-mipi-10-800-1280.dtsi"
+-#include "rp-lcd-mipi-10-1920-1200.dtsi"
++#include "rp-lcd-mipi-8-1200-1920.dtsi"
+ //#include "rp-lcd-edp-13.3-1920-1080.dtsi"
+ 
+ 
+diff --git a/kernel-5.10/arch/arm64/configs/rockchip_defconfig b/kernel-5.10/arch/arm64/configs/rockchip_defconfig
+index c70401a538..2af769397f 100755
+--- a/kernel-5.10/arch/arm64/configs/rockchip_defconfig
++++ b/kernel-5.10/arch/arm64/configs/rockchip_defconfig
+@@ -625,6 +625,7 @@ CONFIG_VIDEO_DW9763=y
+ CONFIG_VIDEO_FP5510=y
+ CONFIG_VIDEO_AW36518=y
+ CONFIG_VIDEO_SGM3784=y
++CONFIG_VIDEO_RK_GPIO_FLASH=y
+ CONFIG_VIDEO_XS9922=y
+ # CONFIG_VGA_ARB is not set
+ CONFIG_DRM=y
+diff --git a/kernel-5.10/drivers/bluetooth/btusb.c b/kernel-5.10/drivers/bluetooth/btusb.c
+index 6efd981979..ddcc896fc1 100644
+--- a/kernel-5.10/drivers/bluetooth/btusb.c
++++ b/kernel-5.10/drivers/bluetooth/btusb.c
+@@ -3967,6 +3967,10 @@ static bool btusb_prevent_wake(struct hci_dev *hdev)
+ 	return !device_may_wakeup(&data->udev->dev);
+ }
+ 
++static bool ignore_realtek;
++module_param(ignore_realtek, bool, 0444);
++MODULE_PARM_DESC(ignore_realtek, "Ignore Realtek Bluetooth USB devices");
++
+ static int btusb_probe(struct usb_interface *intf,
+ 		       const struct usb_device_id *id)
+ {
+@@ -3997,6 +4001,9 @@ static int btusb_probe(struct usb_interface *intf,
+ 			id = match;
+ 	}
+ 
++	if (ignore_realtek && (id->driver_info & BTUSB_REALTEK))
++		return -ENODEV;
++
+ 	if (id->driver_info == BTUSB_IGNORE)
+ 		return -ENODEV;
+ 
+diff --git a/kernel-5.10/drivers/clk/rockchip/clk-rk3399.c b/kernel-5.10/drivers/clk/rockchip/clk-rk3399.c
+index 6112951541..2a0b010f0b 100644
+--- a/kernel-5.10/drivers/clk/rockchip/clk-rk3399.c
++++ b/kernel-5.10/drivers/clk/rockchip/clk-rk3399.c
+@@ -246,9 +246,9 @@ PNAME(mux_aclk_gmac_p)			= { "cpll_aclk_gmac_src",
+ #endif
+ 
+ PNAME(mux_dclk_vop0_p)			= { "dclk_vop0_div",
+-					    "dummy_dclk_vop0_frac" };
++					    "dclk_vop0_frac" };
+ PNAME(mux_dclk_vop1_p)			= { "dclk_vop1_div",
+-					    "dummy_dclk_vop1_frac" };
++					    "dclk_vop1_frac" };
+ 
+ PNAME(mux_clk_cif_p)			= { "clk_cifout_src", "xin24m" };
+ 
+@@ -1252,8 +1252,8 @@ static struct rockchip_clk_branch rk3399_clk_branches[] __initdata = {
+ #endif
+ 
+ 	/* The VOP0 is main screen, it is able to re-set parent rate. */
+-	COMPOSITE_FRACMUX_NOGATE(0, "dclk_vop0_frac", "dclk_vop0_div", CLK_SET_RATE_PARENT,
+-			RK3399_CLKSEL_CON(106), 0,
++	COMPOSITE_FRACMUX_NOGATE(DCLK_VOP0_FRAC, "dclk_vop0_frac", "dclk_vop0_div", CLK_SET_RATE_PARENT,
++			RK3399_CLKSEL_CON(106), CLK_FRAC_DIVIDER_NO_LIMIT,
+ 			&rk3399_dclk_vop0_fracmux),
+ 
+ 	COMPOSITE(SCLK_VOP0_PWM, "clk_vop0_pwm", mux_pll_src_dmyvpll_cpll_gpll_gpll_p, 0,
+diff --git a/kernel-5.10/drivers/crypto/Kconfig b/kernel-5.10/drivers/crypto/Kconfig
+index 4aed2f4455..32be2def7c 100644
+--- a/kernel-5.10/drivers/crypto/Kconfig
++++ b/kernel-5.10/drivers/crypto/Kconfig
+@@ -917,3 +917,5 @@ config CRYPTO_DEV_SA2UL
+ 	  acceleration for cryptographic algorithms on these devices.
+ 
+ endif # CRYPTO_HW
++
++source "drivers/crypto/ccm3310/Kconfig"
+diff --git a/kernel-5.10/drivers/crypto/Makefile b/kernel-5.10/drivers/crypto/Makefile
+index 53fc115cf4..1765251b20 100644
+--- a/kernel-5.10/drivers/crypto/Makefile
++++ b/kernel-5.10/drivers/crypto/Makefile
+@@ -51,3 +51,5 @@ obj-$(CONFIG_CRYPTO_DEV_ARTPEC6) += axis/
+ obj-$(CONFIG_CRYPTO_DEV_ZYNQMP_AES) += xilinx/
+ obj-y += hisilicon/
+ obj-$(CONFIG_CRYPTO_DEV_AMLOGIC_GXL) += amlogic/
++
++obj-$(CONFIG_CRYPTO_DEV_CCM3310) += ccm3310/
+diff --git a/kernel-5.10/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c b/kernel-5.10/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
+index 3a33cb5889..8946c6efbc 100644
+--- a/kernel-5.10/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
++++ b/kernel-5.10/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
+@@ -1015,6 +1015,23 @@ static void dw_mipi_dsi_enable(struct dw_mipi_dsi *dsi)
+ 		dw_mipi_dsi_enable(dsi->slave);
+ }
+ 
++/*
++ * Re-initialise the DSI host + phy and re-enter video mode.  Used by the
++ * Rockchip loader-protect handover, which (unlike the VOP side, which calls
++ * vop_initial()) previously only kept the phy alive, leaving the host in a
++ * stale/reset state so the panel stayed dark while the VOP scanned out.
++ */
++void dw_mipi_dsi_loader_protect(struct dw_mipi_dsi *dsi, bool on)
++{
++	if (on) {
++		dw_mipi_dsi_pre_enable(dsi);
++		dw_mipi_dsi_enable(dsi);
++	} else {
++		dw_mipi_dsi_post_disable(dsi);
++	}
++}
++EXPORT_SYMBOL_GPL(dw_mipi_dsi_loader_protect);
++
+ static void dw_mipi_dsi_bridge_enable(struct drm_bridge *bridge)
+ {
+ 	struct dw_mipi_dsi *dsi = bridge_to_dsi(bridge);
+diff --git a/kernel-5.10/drivers/gpu/drm/panel/panel-simple.c b/kernel-5.10/drivers/gpu/drm/panel/panel-simple.c
+index 857ab1af3a..00c4db6b3e 100644
+--- a/kernel-5.10/drivers/gpu/drm/panel/panel-simple.c
++++ b/kernel-5.10/drivers/gpu/drm/panel/panel-simple.c
+@@ -153,6 +153,8 @@ struct panel_simple {
+ 	struct gpio_desc *enable_gpio;
+ 	struct gpio_desc *reset_gpio;
+ 	struct gpio_desc *hpd_gpio;
++	struct gpio_desc *avdden_gpio;
++	struct gpio_desc *aveeen_gpio;
+ 
+ 	struct drm_display_mode override_mode;
+ 
+@@ -506,6 +508,10 @@ static int panel_simple_unprepare(struct drm_panel *panel)
+ 
+ 	gpiod_direction_output(p->reset_gpio, 1);
+ 	gpiod_direction_output(p->enable_gpio, 0);
++	if (p->aveeen_gpio)
++		gpiod_direction_output(p->aveeen_gpio, 0);
++	if (p->avdden_gpio)
++		gpiod_direction_output(p->avdden_gpio, 0);
+ 
+ 	panel_simple_regulator_disable(p);
+ 
+@@ -552,12 +558,22 @@ static int panel_simple_prepare(struct drm_panel *panel)
+ 	if (p->prepared)
+ 		return 0;
+ 
++
+ 	err = panel_simple_regulator_enable(p);
+ 	if (err < 0) {
+ 		dev_err(panel->dev, "failed to enable supply: %d\n", err);
+ 		return err;
+ 	}
+ 
++	if (p->avdden_gpio) {
++		gpiod_direction_output(p->avdden_gpio, 1);
++		usleep_range(2000, 3000);
++	}
++	if (p->aveeen_gpio)
++		gpiod_direction_output(p->aveeen_gpio, 1);
++	if (p->avdden_gpio || p->aveeen_gpio)
++		msleep(20);
++
+ 	gpiod_direction_output(p->enable_gpio, 1);
+ 
+ 	delay = p->desc->delay.prepare;
+@@ -868,6 +884,22 @@ static int panel_simple_probe(struct device *dev, const struct panel_desc *desc)
+ 		return err;
+ 	}
+ 
++	panel->avdden_gpio = devm_gpiod_get_optional(dev, "avdden", GPIOD_ASIS);
++	if (IS_ERR(panel->avdden_gpio)) {
++		err = PTR_ERR(panel->avdden_gpio);
++		if (err != -EPROBE_DEFER)
++			dev_err(dev, "failed to get avdden GPIO: %d\n", err);
++		return err;
++	}
++
++	panel->aveeen_gpio = devm_gpiod_get_optional(dev, "aveeen", GPIOD_ASIS);
++	if (IS_ERR(panel->aveeen_gpio)) {
++		err = PTR_ERR(panel->aveeen_gpio);
++		if (err != -EPROBE_DEFER)
++			dev_err(dev, "failed to get aveeen GPIO: %d\n", err);
++		return err;
++	}
++
+ 	err = of_drm_get_panel_orientation(dev->of_node, &panel->orientation);
+ 	if (err) {
+ 		dev_err(dev, "%pOF: failed to get orientation %d\n", dev->of_node, err);
+@@ -963,6 +995,7 @@ static int panel_simple_probe(struct device *dev, const struct panel_desc *desc)
+ 		goto free_ddc;
+ 	}
+ 
++
+ 	drm_panel_add(&panel->base);
+ 
+ 	dev_set_drvdata(dev, panel);
+diff --git a/kernel-5.10/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c b/kernel-5.10/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
+index abae0858cc..2780f76a9a 100644
+--- a/kernel-5.10/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
++++ b/kernel-5.10/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
+@@ -844,19 +844,9 @@ static void dw_mipi_dsi_encoder_disable(struct drm_encoder *encoder)
+ 
+ static void dw_mipi_dsi_rockchip_loader_protect(struct dw_mipi_dsi_rockchip *dsi, bool on)
+ {
+-	if (on) {
+-		pm_runtime_get_sync(dsi->dev);
+-		phy_init(dsi->phy);
+-		dsi->phy_enabled = true;
+-		if (dsi->phy)
+-			dsi->phy->power_count++;
+-	} else {
+-		pm_runtime_put(dsi->dev);
+-		phy_exit(dsi->phy);
+-		dsi->phy_enabled = false;
+-		if (dsi->phy)
+-			dsi->phy->power_count--;
+-	}
++	/* Re-init the DSI host + phy (like vop_initial() does for the VOP) so
++	 * the loader handover actually drives the panel instead of going dark. */
++	dw_mipi_dsi_loader_protect(dsi->dmd, on);
+ 
+ 	if (dsi->slave)
+ 		dw_mipi_dsi_rockchip_loader_protect(dsi->slave, on);
+diff --git a/kernel-5.10/drivers/input/misc/Makefile b/kernel-5.10/drivers/input/misc/Makefile
+index a48e5f2d85..c759cfee58 100644
+--- a/kernel-5.10/drivers/input/misc/Makefile
++++ b/kernel-5.10/drivers/input/misc/Makefile
+@@ -85,3 +85,5 @@ obj-$(CONFIG_INPUT_XEN_KBDDEV_FRONTEND)	+= xen-kbdfront.o
+ obj-$(CONFIG_INPUT_YEALINK)		+= yealink.o
+ obj-$(CONFIG_INPUT_IDEAPAD_SLIDEBAR)	+= ideapad_slidebar.o
+ 
++obj-y += timed_output.o
++obj-y += gpio-vibrator.o
+diff --git a/kernel-5.10/drivers/input/touchscreen/focaltech_touch/Makefile b/kernel-5.10/drivers/input/touchscreen/focaltech_touch/Makefile
+index fbf30651f2..6217be2ece 100644
+--- a/kernel-5.10/drivers/input/touchscreen/focaltech_touch/Makefile
++++ b/kernel-5.10/drivers/input/touchscreen/focaltech_touch/Makefile
+@@ -15,5 +15,6 @@ focaltech-ts-y += focaltech_esdcheck.o
+ focaltech-ts-y += focaltech_i2c.o
+ focaltech-ts-y += focaltech_point_report_check.o
+ focaltech-ts-y += focaltech_upgrade_ft8201.o
+-focaltech-ts-y += focaltech_test/
++# 1r1b-m10: test subdir is not a composite object
++# focaltech-ts-y += focaltech_test/
+ 
+diff --git a/kernel-5.10/drivers/input/touchscreen/focaltech_touch/focaltech_core.c b/kernel-5.10/drivers/input/touchscreen/focaltech_touch/focaltech_core.c
+index c8318c0ce8..396f8d1874 100644
+--- a/kernel-5.10/drivers/input/touchscreen/focaltech_touch/focaltech_core.c
++++ b/kernel-5.10/drivers/input/touchscreen/focaltech_touch/focaltech_core.c
+@@ -53,7 +53,7 @@
+ #define FTS_I2C_VTG_MAX_UV                  1800000
+ #endif
+ 
+-//#define CFG_SWAP_XY
++#define CFG_SWAP_XY
+ /*****************************************************************************
+ * Global variable or extern global variabls/functions
+ *****************************************************************************/
+@@ -648,9 +648,8 @@ static int fts_input_report_b(struct fts_ts_data *data)
+             if (events[i].area <= 0) {
+                 events[i].area = 0x09;
+             }
+-#ifdef CFG_SWAP_XY
+-        swap(events[i].x,events[i].y);
+-#endif /* CFG_CTS_SWAP_XY */
++            if (data->pdata->swap_xy)
++                swap(events[i].x, events[i].y);
+ 
+ 		
+             input_report_abs(data->input_dev, ABS_MT_TOUCH_MAJOR, events[i].area);
+@@ -658,6 +657,10 @@ static int fts_input_report_b(struct fts_ts_data *data)
+             input_report_abs(data->input_dev, ABS_MT_POSITION_X, 2176 - events[i].x);
+             input_report_abs(data->input_dev, ABS_MT_POSITION_Y, events[i].y);
+ #else
++            if (data->pdata->invert_x)
++                events[i].x = data->pdata->y_max - events[i].x;
++            if (data->pdata->invert_y)
++                events[i].y = data->pdata->x_max - events[i].y;
+             input_report_abs(data->input_dev, ABS_MT_POSITION_X, events[i].x);
+             input_report_abs(data->input_dev, ABS_MT_POSITION_Y, events[i].y);
+ #endif
+@@ -730,8 +733,12 @@ static int fts_input_report_a(struct fts_ts_data *data)
+             }
+             input_report_abs(data->input_dev, ABS_MT_TOUCH_MAJOR, events[i].area);
+ 
++            if (data->pdata->invert_x)
++                events[i].x = data->pdata->y_max - events[i].x;
++            if (data->pdata->invert_y)
++                events[i].y = data->pdata->x_max - events[i].y;
+             input_report_abs(data->input_dev, ABS_MT_POSITION_X, events[i].x);
+-            input_report_abs(data->input_dev, ABS_MT_POSITION_Y, 2176 - events[i].y);
++            input_report_abs(data->input_dev, ABS_MT_POSITION_Y, events[i].y);
+ 			//printk("aa...x = %d, y - %d...p = %d\n...", events[i].x, 2176 - events[i].y, events[i].p);
+             input_mt_sync(data->input_dev);
+ 
+@@ -988,17 +995,17 @@ static int fts_input_init(struct fts_ts_data *ts_data)
+     input_set_abs_params(input_dev, ABS_MT_TRACKING_ID, 0, 0x0f, 0, 0);
+ #endif
+ 
+-#ifdef CFG_SWAP_XY
+-    input_set_abs_params(input_dev, ABS_MT_POSITION_X,
+-            0, pdata->y_max, 0, 0);
+-    input_set_abs_params(input_dev, ABS_MT_POSITION_Y,
+-            0, pdata->x_max, 0, 0);
+-#else /* CFG_CTS_SWAP_XY */
+-    input_set_abs_params(input_dev, ABS_MT_POSITION_X,
+-            0, pdata->x_max, 0, 0);
+-    input_set_abs_params(input_dev, ABS_MT_POSITION_Y,
+-            0, pdata->y_max, 0, 0);
+-#endif /* CFG_CTS_SWAP_XY */
++    if (pdata->swap_xy) {
++        input_set_abs_params(input_dev, ABS_MT_POSITION_X,
++                0, pdata->y_max, 0, 0);
++        input_set_abs_params(input_dev, ABS_MT_POSITION_Y,
++                0, pdata->x_max, 0, 0);
++    } else {
++        input_set_abs_params(input_dev, ABS_MT_POSITION_X,
++                0, pdata->x_max, 0, 0);
++        input_set_abs_params(input_dev, ABS_MT_POSITION_Y,
++                0, pdata->y_max, 0, 0);
++    }
+     input_set_abs_params(input_dev, ABS_MT_TOUCH_MAJOR, 0, 0xFF, 0, 0);
+ #if FTS_REPORT_PRESSURE_EN
+     input_set_abs_params(input_dev, ABS_MT_PRESSURE, 0, 0xFF, 0, 0);
+@@ -1114,64 +1121,26 @@ static int fts_gpio_configure(struct fts_ts_data *data)
+ static int fts_get_dt_coords(struct device *dev, char *name,
+                              struct fts_ts_platform_data *pdata)
+ {
+-    //int ret = 0;
+-    //u32 coords[FTS_COORDS_ARR_SIZE] = { 0 };
+-    //struct property *prop;
+-    //struct device_node *np = dev->of_node;
+-    //int coords_size;
+-
+-	pdata->x_min = FTS_X_MIN_DISPLAY_DEFAULT;
+-	pdata->y_min = FTS_Y_MIN_DISPLAY_DEFAULT;
+-	pdata->x_max = FTS_X_MAX_DISPLAY_DEFAULT;
+-	pdata->y_max = FTS_Y_MAX_DISPLAY_DEFAULT;
+-	
+-	
+-	
+-    /*prop = of_find_property(np, name, NULL);
+-    if (!prop)
+-        return -EINVAL;
+-    if (!prop->value)
+-        return -ENODATA;
+-
+-    coords_size = prop->length / sizeof(u32);
+-    if (coords_size != FTS_COORDS_ARR_SIZE) {
+-        FTS_ERROR("invalid:%s, size:%d", name, coords_size);
+-        return -EINVAL;
+-    }
+-
+-    ret = of_property_read_u32_array(np, name, coords, coords_size);
+-    if (ret && (ret != -EINVAL)) {
+-        FTS_ERROR("Unable to read %s", name);
+-        return -ENODATA;
+-    }
+-
+-    if (!strcmp(name, "focaltech,display-coords")) {
+-        pdata->x_min = coords[0];
+-        pdata->y_min = coords[1];
+-        pdata->x_max = coords[2];
+-        pdata->y_max = coords[3];
+-    } else {
+-        FTS_ERROR("unsupported property %s", name);
+-        pdata->x_min = FTS_X_MIN_DISPLAY_DEFAULT;
+-        pdata->y_min = FTS_Y_MIN_DISPLAY_DEFAULT;
+-        pdata->x_max = FTS_X_MAX_DISPLAY_DEFAULT;
+-        pdata->y_max = FTS_Y_MAX_DISPLAY_DEFAULT;
+-       // return -EINVAL;
+-    }
+-*/
+-    printk("display x(%d %d) y(%d %d)", pdata->x_min, pdata->x_max, pdata->y_min, pdata->y_max);
+-    /*FTS_INFO("display x(%d %d) y(%d %d)", pdata->x_min, pdata->x_max,
+-             pdata->y_min, pdata->y_max);*/
+-    return 0;
++	u32 coords[4] = {0};
++	int ret;
++
++	ret = of_property_read_u32_array(dev->of_node, name, coords, 4);
++	if (ret < 0) {
++		pdata->x_min = FTS_X_MIN_DISPLAY_DEFAULT;
++		pdata->y_min = FTS_Y_MIN_DISPLAY_DEFAULT;
++		pdata->x_max = FTS_X_MAX_DISPLAY_DEFAULT;
++		pdata->y_max = FTS_Y_MAX_DISPLAY_DEFAULT;
++	} else {
++		pdata->x_min = coords[0];
++		pdata->y_min = coords[1];
++		pdata->x_max = coords[2];
++		pdata->y_max = coords[3];
++	}
++
++	printk("display x(%d %d) y(%d %d)", pdata->x_min, pdata->x_max, pdata->y_min, pdata->y_max);
++	return 0;
+ }
+ 
+-/*****************************************************************************
+-*  Name: fts_parse_dt
+-*  Brief:
+-*  Input:
+-*  Output:
+-*  Return:
+-*****************************************************************************/
+ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
+ {
+     int ret = 0;
+@@ -1184,6 +1153,19 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
+     if (ret < 0)
+         FTS_ERROR("Unable to get display-coords");
+ 
++    pdata->invert_x = of_property_read_bool(np, "focaltech,invert-x");
++    pdata->invert_y = of_property_read_bool(np, "focaltech,invert-y");
++#ifdef CFG_SWAP_XY
++    pdata->swap_xy = true;
++#else
++    pdata->swap_xy = false;
++#endif
++    /* Board may override the compile-time default: focaltech,swap-xy = <0|1>; */
++    if (!of_property_read_u32(np, "focaltech,swap-xy", &temp_val))
++        pdata->swap_xy = !!temp_val;
++    FTS_INFO("swap_xy=%d invert_x=%d invert_y=%d\n",
++             pdata->swap_xy, pdata->invert_x, pdata->invert_y);
++
+     /* key */
+     pdata->have_key = of_property_read_bool(np, "focaltech,have-key");
+     if (pdata->have_key) {
+diff --git a/kernel-5.10/drivers/input/touchscreen/focaltech_touch/focaltech_core.h b/kernel-5.10/drivers/input/touchscreen/focaltech_touch/focaltech_core.h
+index 6547719b94..12282aa060 100644
+--- a/kernel-5.10/drivers/input/touchscreen/focaltech_touch/focaltech_core.h
++++ b/kernel-5.10/drivers/input/touchscreen/focaltech_touch/focaltech_core.h
+@@ -121,6 +121,9 @@ struct fts_ts_platform_data {
+     u32 y_max;
+     u32 x_min;
+     u32 y_min;
++    bool invert_x;
++    bool invert_y;
++    bool swap_xy;
+     u32 max_touch_number;
+ };
+ 
+diff --git a/kernel-5.10/drivers/input/touchscreen/wacom_i2c.c b/kernel-5.10/drivers/input/touchscreen/wacom_i2c.c
+index 1afc6bde28..784cc51723 100644
+--- a/kernel-5.10/drivers/input/touchscreen/wacom_i2c.c
++++ b/kernel-5.10/drivers/input/touchscreen/wacom_i2c.c
+@@ -4,14 +4,24 @@
+  *
+  * Copyright (c) 2011 - 2013 Tatsunosuke Tobita, Wacom.
+  * <tobita.tatsunosuke@wacom.co.jp>
++ *
++ * Polling support: on some boards (Eben M10 / 1r1b-m10) the digitizer's
++ * data-ready line is not usable - the pin stays high while the controller
++ * happily streams reports on a plain I2C read once it has been put into
++ * reporting mode with the THROW command.  In that case the report is polled
++ * instead of waiting for the interrupt.
+  */
+ 
+ #include <linux/module.h>
+ #include <linux/input.h>
++#include <linux/input/touchscreen.h>
+ #include <linux/i2c.h>
+ #include <linux/slab.h>
+ #include <linux/irq.h>
+ #include <linux/interrupt.h>
++#include <linux/gpio/consumer.h>
++#include <linux/delay.h>
++#include <linux/workqueue.h>
+ #include <asm/unaligned.h>
+ 
+ #define WACOM_CMD_QUERY0	0x04
+@@ -22,6 +32,20 @@
+ #define WACOM_CMD_THROW1	0x00
+ #define WACOM_QUERY_SIZE	19
+ 
++/* status, X, Y and pressure of a report */
++#define WACOM_REPORT_OFF	3
++#define WACOM_REPORT_LEN	7
++
++static unsigned int poll_active_ms = 8;
++module_param(poll_active_ms, uint, 0644);
++MODULE_PARM_DESC(poll_active_ms,
++		 "poll interval in ms while the pen is in range (0 = use the IRQ)");
++
++static unsigned int poll_idle_ms = 25;
++module_param(poll_idle_ms, uint, 0644);
++MODULE_PARM_DESC(poll_idle_ms,
++		 "poll interval in ms while no pen is in range");
++
+ struct wacom_features {
+ 	int x_max;
+ 	int y_max;
+@@ -33,8 +57,14 @@ struct wacom_i2c {
+ 	struct i2c_client *client;
+ 	struct input_dev *input;
+ 	u8 data[WACOM_QUERY_SIZE];
++	u8 last[WACOM_QUERY_SIZE];
++	bool have_last;
+ 	bool prox;
+ 	int tool;
++	struct touchscreen_properties prop;
++	struct delayed_work poll_work;
++	bool polling;
++	bool opened;
+ };
+ 
+ static int wacom_query_device(struct i2c_client *client,
+@@ -85,19 +115,31 @@ static int wacom_query_device(struct i2c_client *client,
+ 	return 0;
+ }
+ 
+-static irqreturn_t wacom_i2c_irq(int irq, void *dev_id)
++/*
++ * Read one report and push it to the input layer.  Identical reports are
++ * dropped: the controller keeps a counter in the frame, so a plain memcmp
++ * would consider every read "new".
++ */
++static void wacom_i2c_report(struct wacom_i2c *wac_i2c)
+ {
+-	struct wacom_i2c *wac_i2c = dev_id;
+ 	struct input_dev *input = wac_i2c->input;
+ 	u8 *data = wac_i2c->data;
+ 	unsigned int x, y, pressure;
+ 	unsigned char tsw, f1, f2, ers;
+ 	int error;
+ 
+-	error = i2c_master_recv(wac_i2c->client,
+-				wac_i2c->data, sizeof(wac_i2c->data));
+-	if (error < 0)
+-		goto out;
++	error = i2c_master_recv(wac_i2c->client, wac_i2c->data,
++				sizeof(wac_i2c->data));
++	if (error != sizeof(wac_i2c->data))
++		return;
++
++	if (wac_i2c->have_last &&
++	    !memcmp(&wac_i2c->last[WACOM_REPORT_OFF],
++		    &data[WACOM_REPORT_OFF], WACOM_REPORT_LEN))
++		return;
++
++	memcpy(wac_i2c->last, data, sizeof(wac_i2c->last));
++	wac_i2c->have_last = true;
+ 
+ 	tsw = data[3] & 0x01;
+ 	ers = data[3] & 0x04;
+@@ -117,21 +159,72 @@ static irqreturn_t wacom_i2c_irq(int irq, void *dev_id)
+ 	input_report_key(input, wac_i2c->tool, wac_i2c->prox);
+ 	input_report_key(input, BTN_STYLUS, f1);
+ 	input_report_key(input, BTN_STYLUS2, f2);
+-	input_report_abs(input, ABS_X, x);
+-	input_report_abs(input, ABS_Y, y);
++	/*
++	 * Standard DT helper: applies touchscreen-inverted-y and
++	 * touchscreen-swapped-x-y itself (same as mainline).
++	 */
++	touchscreen_report_pos(input, &wac_i2c->prop, x, y, false);
+ 	input_report_abs(input, ABS_PRESSURE, pressure);
+ 	input_sync(input);
++}
++
++static irqreturn_t wacom_i2c_irq(int irq, void *dev_id)
++{
++	struct wacom_i2c *wac_i2c = dev_id;
++
++	wacom_i2c_report(wac_i2c);
+ 
+-out:
+ 	return IRQ_HANDLED;
+ }
+ 
++static void wacom_i2c_poll_work(struct work_struct *work)
++{
++	struct wacom_i2c *wac_i2c =
++		container_of(to_delayed_work(work), struct wacom_i2c,
++			     poll_work);
++	unsigned int delay;
++
++	wacom_i2c_report(wac_i2c);
++
++	delay = wac_i2c->prox ? poll_active_ms : poll_idle_ms;
++	if (!delay)
++		delay = poll_active_ms;
++
++	if (wac_i2c->polling)
++		schedule_delayed_work(&wac_i2c->poll_work,
++				      msecs_to_jiffies(delay));
++}
++
++static void wacom_i2c_poll_start(struct wacom_i2c *wac_i2c)
++{
++	if (!poll_active_ms || wac_i2c->polling)
++		return;
++
++	wac_i2c->polling = true;
++	schedule_delayed_work(&wac_i2c->poll_work,
++			      msecs_to_jiffies(poll_idle_ms ?: poll_active_ms));
++}
++
++static void wacom_i2c_poll_stop(struct wacom_i2c *wac_i2c)
++{
++	if (!wac_i2c->polling)
++		return;
++
++	wac_i2c->polling = false;
++	cancel_delayed_work_sync(&wac_i2c->poll_work);
++}
++
+ static int wacom_i2c_open(struct input_dev *dev)
+ {
+ 	struct wacom_i2c *wac_i2c = input_get_drvdata(dev);
+ 	struct i2c_client *client = wac_i2c->client;
+ 
+-	enable_irq(client->irq);
++	wac_i2c->opened = true;
++
++	if (poll_active_ms)
++		wacom_i2c_poll_start(wac_i2c);
++	else
++		enable_irq(client->irq);
+ 
+ 	return 0;
+ }
+@@ -141,7 +234,12 @@ static void wacom_i2c_close(struct input_dev *dev)
+ 	struct wacom_i2c *wac_i2c = input_get_drvdata(dev);
+ 	struct i2c_client *client = wac_i2c->client;
+ 
+-	disable_irq(client->irq);
++	wac_i2c->opened = false;
++
++	if (poll_active_ms)
++		wacom_i2c_poll_stop(wac_i2c);
++	else
++		disable_irq(client->irq);
+ }
+ 
+ static int wacom_i2c_probe(struct i2c_client *client,
+@@ -150,6 +248,7 @@ static int wacom_i2c_probe(struct i2c_client *client,
+ 	struct wacom_i2c *wac_i2c;
+ 	struct input_dev *input;
+ 	struct wacom_features features = { 0 };
++	struct gpio_desc *reset_gpio;
+ 	int error;
+ 
+ 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
+@@ -157,6 +256,16 @@ static int wacom_i2c_probe(struct i2c_client *client,
+ 		return -EIO;
+ 	}
+ 
++	reset_gpio = devm_gpiod_get_optional(&client->dev, "reset", GPIOD_OUT_LOW);
++	if (IS_ERR(reset_gpio))
++		return PTR_ERR(reset_gpio);
++	if (reset_gpio) {
++		gpiod_set_value_cansleep(reset_gpio, 1);
++		msleep(10);
++		gpiod_set_value_cansleep(reset_gpio, 0);
++		msleep(100);
++	}
++
+ 	error = wacom_query_device(client, &features);
+ 	if (error)
+ 		return error;
+@@ -170,6 +279,7 @@ static int wacom_i2c_probe(struct i2c_client *client,
+ 
+ 	wac_i2c->client = client;
+ 	wac_i2c->input = input;
++	INIT_DELAYED_WORK(&wac_i2c->poll_work, wacom_i2c_poll_work);
+ 
+ 	input->name = "Wacom I2C Digitizer";
+ 	input->id.bustype = BUS_I2C;
+@@ -192,20 +302,36 @@ static int wacom_i2c_probe(struct i2c_client *client,
+ 	input_set_abs_params(input, ABS_PRESSURE,
+ 			     0, features.pressure_max, 0, 0);
+ 
++	/* touchscreen-size-x/y, touchscreen-inverted-x/y, -swapped-x-y */
++	touchscreen_parse_properties(input, false, &wac_i2c->prop);
++
++	/*
++	 * Absolute pen coordinates: without this Android classifies the
++	 * digitizer as a pointer (mouse) and moves a cursor instead of
++	 * reporting a stylus.
++	 */
++	__set_bit(INPUT_PROP_DIRECT, input->propbit);
++
+ 	input_set_drvdata(input, wac_i2c);
+ 
+-	error = request_threaded_irq(client->irq, NULL, wacom_i2c_irq,
+-				     IRQF_TRIGGER_LOW | IRQF_ONESHOT,
+-				     "wacom_i2c", wac_i2c);
+-	if (error) {
+-		dev_err(&client->dev,
+-			"Failed to enable IRQ, error: %d\n", error);
+-		goto err_free_mem;
++	if (poll_active_ms) {
++		dev_info(&client->dev,
++			 "IRQ line unusable on this board, polling every %u/%u ms\n",
++			 poll_active_ms, poll_idle_ms);
++	} else {
++		error = request_threaded_irq(client->irq, NULL, wacom_i2c_irq,
++					     IRQF_TRIGGER_LOW | IRQF_ONESHOT,
++					     "wacom_i2c", wac_i2c);
++		if (error) {
++			dev_err(&client->dev,
++				"Failed to enable IRQ, error: %d\n", error);
++			goto err_free_mem;
++		}
++
++		/* Disable the IRQ, we'll enable it in wac_i2c_open() */
++		disable_irq(client->irq);
+ 	}
+ 
+-	/* Disable the IRQ, we'll enable it in wac_i2c_open() */
+-	disable_irq(client->irq);
+-
+ 	error = input_register_device(wac_i2c->input);
+ 	if (error) {
+ 		dev_err(&client->dev,
+@@ -217,7 +343,8 @@ static int wacom_i2c_probe(struct i2c_client *client,
+ 	return 0;
+ 
+ err_free_irq:
+-	free_irq(client->irq, wac_i2c);
++	if (!poll_active_ms)
++		free_irq(client->irq, wac_i2c);
+ err_free_mem:
+ 	input_free_device(input);
+ 	kfree(wac_i2c);
+@@ -229,7 +356,9 @@ static int wacom_i2c_remove(struct i2c_client *client)
+ {
+ 	struct wacom_i2c *wac_i2c = i2c_get_clientdata(client);
+ 
+-	free_irq(client->irq, wac_i2c);
++	wacom_i2c_poll_stop(wac_i2c);
++	if (!poll_active_ms)
++		free_irq(client->irq, wac_i2c);
+ 	input_unregister_device(wac_i2c->input);
+ 	kfree(wac_i2c);
+ 
+@@ -239,8 +368,12 @@ static int wacom_i2c_remove(struct i2c_client *client)
+ static int __maybe_unused wacom_i2c_suspend(struct device *dev)
+ {
+ 	struct i2c_client *client = to_i2c_client(dev);
++	struct wacom_i2c *wac_i2c = i2c_get_clientdata(client);
+ 
+-	disable_irq(client->irq);
++	if (poll_active_ms)
++		wacom_i2c_poll_stop(wac_i2c);
++	else
++		disable_irq(client->irq);
+ 
+ 	return 0;
+ }
+@@ -248,8 +381,22 @@ static int __maybe_unused wacom_i2c_suspend(struct device *dev)
+ static int __maybe_unused wacom_i2c_resume(struct device *dev)
+ {
+ 	struct i2c_client *client = to_i2c_client(dev);
+-
+-	enable_irq(client->irq);
++	struct wacom_i2c *wac_i2c = i2c_get_clientdata(client);
++	struct wacom_features features;
++
++	if (poll_active_ms) {
++		/*
++		 * Put the controller back into reporting mode; the THROW
++		 * command that follows the query is what starts the report
++		 * stream.
++		 */
++		wacom_query_device(client, &features);
++		wac_i2c->have_last = false;
++		if (wac_i2c->opened)
++			wacom_i2c_poll_start(wac_i2c);
++	} else {
++		enable_irq(client->irq);
++	}
+ 
+ 	return 0;
+ }
+diff --git a/kernel-5.10/drivers/leds/Kconfig b/kernel-5.10/drivers/leds/Kconfig
+index 2b40b42c97..4ae37fd73f 100644
+--- a/kernel-5.10/drivers/leds/Kconfig
++++ b/kernel-5.10/drivers/leds/Kconfig
+@@ -935,6 +935,15 @@ config LEDS_ACER_A500
+ 	  This option enables support for the Power Button LED of
+ 	  Acer Iconia Tab A500.
+ 
++config LEDS_MUTE
++	tristate "Rockchip mute button and dual-color mute LED support"
++	depends on LEDS_CLASS && OF_GPIO
++	help
++	  This option enables support for the mute button together with
++	  the red/white mute indicator LEDs found on some Rockchip boards.
++	  Pressing the mute button toggles both the mute state and the
++	  indicator LEDs, and reports KEY_MUTE to the input subsystem.
++
+ comment "LED Triggers"
+ source "drivers/leds/trigger/Kconfig"
+ 
+diff --git a/kernel-5.10/drivers/leds/Makefile b/kernel-5.10/drivers/leds/Makefile
+index 66239056bc..07584d2b0a 100644
+--- a/kernel-5.10/drivers/leds/Makefile
++++ b/kernel-5.10/drivers/leds/Makefile
+@@ -30,6 +30,7 @@ obj-$(CONFIG_LEDS_DA903X)		+= leds-da903x.o
+ obj-$(CONFIG_LEDS_DA9052)		+= leds-da9052.o
+ obj-$(CONFIG_LEDS_FSG)			+= leds-fsg.o
+ obj-$(CONFIG_LEDS_GPIO)			+= leds-gpio.o
++obj-$(CONFIG_LEDS_MUTE)			+= leds-mute.o
+ obj-$(CONFIG_LEDS_GPIO_REGISTER)	+= leds-gpio-register.o
+ obj-$(CONFIG_LEDS_HP6XX)		+= leds-hp6xx.o
+ obj-$(CONFIG_LEDS_INTEL_SS4200)		+= leds-ss4200.o
+diff --git a/kernel-5.10/drivers/media/i2c/Kconfig b/kernel-5.10/drivers/media/i2c/Kconfig
+index d5da4d048c..af6db375b8 100644
+--- a/kernel-5.10/drivers/media/i2c/Kconfig
++++ b/kernel-5.10/drivers/media/i2c/Kconfig
+@@ -1011,6 +1011,13 @@ config VIDEO_GC2145
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called gc2145.
+ 
++config VIDEO_GC2375H
++	tristate "GalaxyCore GC2375H sensor support"
++	depends on I2C && VIDEO_V4L2 && VIDEO_V4L2_SUBDEV_API
++	depends on MEDIA_CAMERA_SUPPORT
++	help
++	  Support for the GalaxyCore GC2375H sensor.
++
+ config VIDEO_GC2385
+ 	tristate "GalaxyCore GC2385 sensor support"
+ 	depends on I2C && VIDEO_V4L2 && VIDEO_V4L2_SUBDEV_API
+@@ -2451,6 +2458,15 @@ config VIDEO_SGM3784
+ 	  This is a driver for the sgm3784 dual flash controllers. It controls
+ 	  flash, torch LEDs.
+ 
++config VIDEO_RK_GPIO_FLASH
++	tristate "Rockchip GPIO LED flash driver support"
++	depends on VIDEO_V4L2 && MEDIA_CONTROLLER && OF
++	depends on VIDEO_V4L2_SUBDEV_API
++	help
++	  This is a driver for simple GPIO controlled camera flash LEDs.
++	  It exposes a V4L2 flash sub-device supporting torch and flash
++	  controls.
++
+ config VIDEO_XS9922
+         tristate "CHIPUP XS9922 driver support"
+         depends on VIDEO_V4L2 && I2C
+diff --git a/kernel-5.10/drivers/media/i2c/Makefile b/kernel-5.10/drivers/media/i2c/Makefile
+index 9499eda402..0c3f1ef289 100644
+--- a/kernel-5.10/drivers/media/i2c/Makefile
++++ b/kernel-5.10/drivers/media/i2c/Makefile
+@@ -165,6 +165,7 @@ obj-$(CONFIG_VIDEO_AW36518)	+= aw36518.o
+ obj-$(CONFIG_VIDEO_LM3560)	+= lm3560.o
+ obj-$(CONFIG_VIDEO_LM3646)	+= lm3646.o
+ obj-$(CONFIG_VIDEO_SGM3784)	+= sgm3784.o
++obj-$(CONFIG_VIDEO_RK_GPIO_FLASH)	+= rk_gpio_flash.o
+ obj-$(CONFIG_VIDEO_LT6911UXC)	+= lt6911uxc.o
+ obj-$(CONFIG_VIDEO_LT6911UXE)	+= lt6911uxe.o
+ obj-$(CONFIG_VIDEO_IT6616)	+= it6616.o
+@@ -191,6 +192,7 @@ obj-$(CONFIG_VIDEO_GC1084)	+= gc1084.o
+ obj-$(CONFIG_VIDEO_GC2053)	+= gc2053.o
+ obj-$(CONFIG_VIDEO_GC2093)	+= gc2093.o
+ obj-$(CONFIG_VIDEO_GC2145)	+= gc2145.o
++obj-$(CONFIG_VIDEO_GC2375H)	+= gc2375h.o
+ obj-$(CONFIG_VIDEO_GC2385)	+= gc2385.o
+ obj-$(CONFIG_VIDEO_GC3003)	+= gc3003.o
+ obj-$(CONFIG_VIDEO_GC4023)	+= gc4023.o
+diff --git a/kernel-5.10/drivers/media/i2c/gc2375h.c b/kernel-5.10/drivers/media/i2c/gc2375h.c
+index 843b68a968..bf2ca31661 100644
+--- a/kernel-5.10/drivers/media/i2c/gc2375h.c
++++ b/kernel-5.10/drivers/media/i2c/gc2375h.c
+@@ -762,6 +762,13 @@ static int __gc2375h_start_stream(struct gc2375h *gc2375h)
+ {
+ 	int ret;
+ 
++	ret = gc2375h_write_array(gc2375h->client, gc2375h_global_regs);
++	if (ret) {
++		dev_err(&gc2375h->client->dev,
++			"failed to write global regs: %d\n", ret);
++		return ret;
++	}
++
+ 	ret = gc2375h_write_array(gc2375h->client, gc2375h->cur_mode->reg_list);
+ 	if (ret)
+ 		return ret;
+@@ -1005,19 +1012,6 @@ static int gc2375h_enum_frame_interval(struct v4l2_subdev *sd,
+ 	return 0;
+ }
+ 
+-static int gc2375h_g_mbus_config(struct v4l2_subdev *sd,
+-				struct v4l2_mbus_config *config)
+-{
+-	u32 val = 0;
+-
+-	val = 1 << (GC2375H_LANES - 1) |
+-	      V4L2_MBUS_CSI2_CHANNEL_0 |
+-	      V4L2_MBUS_CSI2_CONTINUOUS_CLOCK;
+-	config->type = V4L2_MBUS_CSI2;
+-	config->flags = val;
+-
+-	return 0;
+-}
+ 
+ static const struct dev_pm_ops gc2375h_pm_ops = {
+ 	SET_RUNTIME_PM_OPS(gc2375h_runtime_suspend,
+@@ -1041,7 +1035,6 @@ static const struct v4l2_subdev_core_ops gc2375h_core_ops = {
+ static const struct v4l2_subdev_video_ops gc2375h_video_ops = {
+ 	.s_stream = gc2375h_s_stream,
+ 	.g_frame_interval = gc2375h_g_frame_interval,
+-	.g_mbus_config = gc2375h_g_mbus_config,
+ };
+ 
+ static const struct v4l2_subdev_pad_ops gc2375h_pad_ops = {
+@@ -1460,7 +1453,7 @@ static int gc2375h_probe(struct i2c_client *client,
+ 		return -EINVAL;
+ 	}
+ 
+-	gc2375h->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
++	gc2375h->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW | GPIOD_FLAGS_BIT_NONEXCLUSIVE);
+ 	if (IS_ERR(gc2375h->reset_gpio))
+ 		dev_warn(dev, "Failed to get reset-gpios\n");
+ 
+diff --git a/kernel-5.10/drivers/media/i2c/imx258.c b/kernel-5.10/drivers/media/i2c/imx258.c
+index 9ab108819e..36df430eea 100644
+--- a/kernel-5.10/drivers/media/i2c/imx258.c
++++ b/kernel-5.10/drivers/media/i2c/imx258.c
+@@ -39,10 +39,10 @@
+ #define IMX258_LANES			4
+ #define IMX258_BITS_PER_SAMPLE		10
+ #define IMX258_LINK_FREQ_498MHZ		498000000
+-#define IMX258_LINK_FREQ_399MHZ		399000000
++#define IMX258_LINK_FREQ_399MHZ	321000000
+ /* pixel rate = link frequency * 2 * lanes / BITS_PER_SAMPLE */
+ #define IMX258_PIXEL_RATE_FULL_SIZE	398400000
+-#define IMX258_PIXEL_RATE_BINNING	319200000
++#define IMX258_PIXEL_RATE_BINNING	256800000
+ #define IMX258_XVCLK_FREQ		24000000
+ 
+ #define CHIP_ID				0x0258
+@@ -512,15 +512,15 @@ static const struct regval imx258_2096x1560_regs[] = {
+ 	{0x0303, 0x02},
+ 	{0x0305, 0x04},
+ 	{0x0306, 0x00},
+-	{0x0307, 0x85},
++	{0x0307, 0x6b},
+ 	{0x0309, 0x0a},
+ 	{0x030b, 0x01},
+ 	{0x030d, 0x02},
+ 	{0x030e, 0x00},
+ 	{0x030f, 0xd8},
+ 	{0x0310, 0x00},
+-	{0x0820, 0x0c},
+-	{0x0821, 0x78},
++	{0x0820, 0x0a},
++	{0x0821, 0x08},
+ 	{0x0822, 0x00},
+ 	{0x0823, 0x00},
+ 	{0x4648, 0x7f},
+@@ -531,8 +531,8 @@ static const struct regval imx258_2096x1560_regs[] = {
+ 	{0x9104, 0x00},
+ 	{0x0342, 0x14},
+ 	{0x0343, 0xe8},
+-	{0x0340, 0x07},
+-	{0x0341, 0xc4},
++	{0x0340, 0x06},
++	{0x0341, 0x38},
+ 	{0x0344, 0x00},
+ 	{0x0345, 0x00},
+ 	{0x0346, 0x00},
+@@ -694,9 +694,9 @@ static const struct imx258_mode supported_modes[] = {
+ 			.numerator = 10000,
+ 			.denominator = 300000,
+ 		},
+-		.exp_def = 0x07BA,
++		.exp_def = 0x062E,
+ 		.hts_def = 0x14E8,
+-		.vts_def = 0x07C4,
++		.vts_def = 0x0638,
+ 		.reg_list = imx258_2096x1560_regs,
+ 		.spd = NULL,
+ 		.ebd = NULL,
+@@ -854,13 +854,11 @@ static int imx258_set_fmt(struct v4l2_subdev *sd,
+ 					 IMX258_VTS_MAX - mode->height,
+ 					 1, vblank_def);
+ 		if (mode->width == 2096 && mode->height == 1560) {
+-			__v4l2_ctrl_s_ctrl(imx258->link_freq,
+-				link_freq_menu_items[1]);
++			__v4l2_ctrl_s_ctrl(imx258->link_freq, 1);
+ 			__v4l2_ctrl_s_ctrl_int64(imx258->pixel_rate,
+ 				IMX258_PIXEL_RATE_BINNING);
+ 		} else {
+-			__v4l2_ctrl_s_ctrl(imx258->link_freq,
+-				link_freq_menu_items[0]);
++			__v4l2_ctrl_s_ctrl(imx258->link_freq, 0);
+ 			__v4l2_ctrl_s_ctrl_int64(imx258->pixel_rate,
+ 				IMX258_PIXEL_RATE_FULL_SIZE);
+ 		}
+@@ -1346,6 +1344,13 @@ static int __imx258_start_stream(struct imx258 *imx258)
+ {
+ 	int ret;
+ 
++	ret = imx258_write_array(imx258->client, imx258_global_regs);
++	if (ret) {
++		dev_err(&imx258->client->dev,
++			"failed to write global regs: %d\n", ret);
++		return ret;
++	}
++
+ 	ret = imx258_write_array(imx258->client, imx258->cur_mode->reg_list);
+ 	if (ret)
+ 		return ret;
+@@ -1863,7 +1868,7 @@ static int imx258_probe(struct i2c_client *client,
+ 		return -EINVAL;
+ 	}
+ 
+-	imx258->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
++	imx258->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW | GPIOD_FLAGS_BIT_NONEXCLUSIVE);
+ 	if (IS_ERR(imx258->reset_gpio))
+ 		dev_warn(dev, "Failed to get reset-gpios\n");
+ 
+diff --git a/kernel-5.10/drivers/phy/rockchip/Makefile b/kernel-5.10/drivers/phy/rockchip/Makefile
+index 9858a37308..8d71d3a4a3 100644
+--- a/kernel-5.10/drivers/phy/rockchip/Makefile
++++ b/kernel-5.10/drivers/phy/rockchip/Makefile
+@@ -2,7 +2,6 @@
+ obj-$(CONFIG_PHY_ROCKCHIP_CSI2_DPHY)	+= phy-rockchip-csi2-dphy-hw.o \
+ 					   phy-rockchip-csi2-dphy.o
+ obj-$(CONFIG_PHY_ROCKCHIP_DP)		+= phy-rockchip-dp.o
+-obj-$(CONFIG_PHY_ROCKCHIP_DPHY_RX0)     += phy-rockchip-dphy-rx0.o
+ obj-$(CONFIG_PHY_ROCKCHIP_EMMC)		+= phy-rockchip-emmc.o
+ obj-$(CONFIG_PHY_ROCKCHIP_INNO_COMBPHY)	+= phy-rockchip-inno-combphy.o
+ obj-$(CONFIG_PHY_ROCKCHIP_INNO_DSIDPHY)	+= phy-rockchip-inno-dsidphy.o
+diff --git a/kernel-5.10/drivers/phy/rockchip/phy-rockchip-mipi-rx.c b/kernel-5.10/drivers/phy/rockchip/phy-rockchip-mipi-rx.c
+index e80a4c1e88..aa77743db3 100644
+--- a/kernel-5.10/drivers/phy/rockchip/phy-rockchip-mipi-rx.c
++++ b/kernel-5.10/drivers/phy/rockchip/phy-rockchip-mipi-rx.c
+@@ -650,6 +650,7 @@ static void mipidphy0_wr_reg(struct mipidphy_priv *priv,
+ 	write_grf_reg(priv, GRF_DPHY_RX0_TESTCLK, 1);
+ }
+ 
++
+ static void mipidphy1_wr_reg(struct mipidphy_priv *priv, unsigned char addr,
+ 			     unsigned char data)
+ {
+@@ -860,6 +861,13 @@ static int mipidphy_s_stream_start(struct v4l2_subdev *sd)
+ 		rk1126_mipidphy_dphy_sel(sd);
+ 
+ 	mipidphy_update_sensor_mbus(sd);
++
++	ret = pm_runtime_get_sync(priv->dev);
++	if (ret < 0) {
++		pm_runtime_put_noidle(priv->dev);
++		return ret;
++	}
++
+ 	priv->stream_on(priv, sd);
+ 
+ 	priv->is_streaming = true;
+@@ -878,6 +886,8 @@ static int mipidphy_s_stream_stop(struct v4l2_subdev *sd)
+ 		priv->stream_off(priv, sd);
+ 	priv->is_streaming = false;
+ 
++	pm_runtime_put_sync(priv->dev);
++
+ 	return 0;
+ }
+ 
+@@ -1188,66 +1198,39 @@ static int mipidphy_rx_stream_on(struct mipidphy_priv *priv,
+ 	/* RK3288 isp connected to phy0-rx */
+ 	write_grf_reg(priv, GRF_CON_ISP_DPHY_SEL, 0);
+ 
+-	/* Belowed is the sequence of mipi configuration */
+-	/* Step1: set RSTZ = 1'b0, phy0 controlled by isp0 */
++	write_grf_reg(priv, GRF_DPHY_RX0_FORCERXMODE, 0);
++	write_grf_reg(priv, GRF_DPHY_RX0_FORCETXSTOPMODE, 0);
++	/* Disable lane turn around, which is ignored in receive mode */
++	write_grf_reg(priv, GRF_DPHY_RX0_TURNREQUEST, 0);
++	write_grf_reg(priv, GRF_DPHY_RX0_TURNDISABLE, 0xf);
+ 
+-	/* Step2: set SHUTDOWNZ = 1'b0, controlled by isp0 */
++	/* set lane num */
++	write_grf_reg(priv, GRF_DPHY_RX0_ENABLE, GENMASK(sensor->lanes - 1, 0));
+ 
+-	/* Step3: set TESTCLEAR = 1'b1 */
++	/* dphy start */
+ 	write_grf_reg(priv, GRF_DPHY_RX0_TESTCLK, 1);
+ 	write_grf_reg(priv, GRF_DPHY_RX0_TESTCLR, 1);
+ 	usleep_range(100, 150);
+-
+-	/* Step4: apply REFCLK signal with the appropriate frequency */
+-
+-	/* Step5: apply CFG_CLK signal with the appropriate frequency */
+-
+-	/* Step6: set MASTERSLAVEZ = 1'b0 (for SLAVE), phy0 default is slave */
+-
+-	/* Step7: set BASEDIR_N = 1’b1 (for SLAVE), phy0 default is slave */
+-
+-	/*
+-	 * Step8: set all REQUEST inputs to zero, need to wait 15ns:
+-	 * step8.1:set lan turndisab as 1
+-	 * step8.2:set lan turnrequest as 0
+-	 */
+-	write_grf_reg(priv, GRF_DPHY_RX0_TURNDISABLE, 0xf);
+-	write_grf_reg(priv, GRF_DPHY_RX0_FORCERXMODE, 0);
+-	write_grf_reg(priv, GRF_DPHY_RX0_TURNREQUEST, 0);
+-	usleep_range(100, 150);
+-
+-	/* Step9: set TESTCLR to low, need to wait 15ns */
+ 	write_grf_reg(priv, GRF_DPHY_RX0_TESTCLR, 0);
+ 	usleep_range(100, 150);
+ 
+-	/*
+-	 * Step10: configure Test Code 0x44 hsfreqrange according to values
+-	 * step10.1:set clock lane
+-	 * step10.2:set hsfreqrange by lane0(test code 0x44)
+-	 */
+-	hsfreq <<= 1;
++	/* set clock lane */
++	/* HS hsfreq_range & lane 0 settle bypass */
+ 	mipidphy0_wr_reg(priv, CLOCK_LANE_HS_RX_CONTROL, 0);
++	/* HS RX Control of lane0..3 */
++	hsfreq <<= 1;
+ 	mipidphy0_wr_reg(priv, LANE0_HS_RX_CONTROL, hsfreq);
+ 	mipidphy0_wr_reg(priv, LANE1_HS_RX_CONTROL, hsfreq);
+ 	mipidphy0_wr_reg(priv, LANE2_HS_RX_CONTROL, hsfreq);
+ 	mipidphy0_wr_reg(priv, LANE3_HS_RX_CONTROL, hsfreq);
++	/* HS RX Data Lanes Settle State Time Control */
++	mipidphy0_wr_reg(priv, HS_RX_DATA_LANES_THS_SETTLE_CONTROL,
++			 THS_SETTLE_COUNTER_THRESHOLD);
+ 
+-	/* Step11: Configure analog references: of Test Code 0x22 */
+-
+-	/* Step12: Set ENABLE_N=1'b1, need to wait 5ns */
+-	/* set lane num */
+-	write_grf_reg(priv, GRF_DPHY_RX0_ENABLE, GENMASK(sensor->lanes - 1, 0));
+-
+-	/* Step13: Set SHUTDOWNZ=1'b1, controlled by isp need to wait 5ns */
+ 
+-	/* Step14: Set RSTZ=1'b1, controlled by isp */
+-
+-	/*
+-	 * Step15: Wait until STOPSTATEDATA_N & STOPSTATECLK
+-	 *         outputs are asserted
+-	 */
++	/* Normal operation */
++	mipidphy0_wr_reg(priv, 0x0, 0);
+ 
+-	usleep_range(100, 150);
+ 
+ 	return 0;
+ }
+@@ -1827,17 +1810,30 @@ static int rockchip_mipidphy_probe(struct platform_device *pdev)
+ 	priv->drv_data = drv_data;
+ 	if (drv_data->ctl_type == MIPI_DPHY_CTL_CSI_HOST) {
+ 		res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++		if (!res)
++			return -EINVAL;
+ 		priv->csihost_base_addr = devm_ioremap_resource(dev, res);
++		if (IS_ERR(priv->csihost_base_addr))
++			return PTR_ERR(priv->csihost_base_addr);
+ 		priv->stream_on = csi_mipidphy_stream_on;
+ 		priv->stream_off = csi_mipidphy_stream_off;
++	} else if (drv_data->ctl_type == MIPI_DPHY_CTL_GRF_ONLY &&
++		   drv_data->chip_id == CHIP_ID_RK3399) {
++		priv->txrx_base_addr = NULL;
++		priv->stream_on = mipidphy_rx_stream_on;
++		priv->stream_off = NULL;
+ 	} else {
+ 		priv->stream_on = mipidphy_txrx_stream_on;
+ 		priv->txrx_base_addr = NULL;
++		priv->stream_off = NULL;
+ 		res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+-		priv->txrx_base_addr = devm_ioremap_resource(dev, res);
+-		if (IS_ERR(priv->txrx_base_addr))
++		if (!res) {
+ 			priv->stream_on = mipidphy_rx_stream_on;
+-		priv->stream_off = NULL;
++		} else {
++			priv->txrx_base_addr = devm_ioremap_resource(dev, res);
++			if (IS_ERR(priv->txrx_base_addr))
++				priv->stream_on = mipidphy_rx_stream_on;
++		}
+ 	}
+ 
+ 	sd = &priv->sd;
+diff --git a/kernel-5.10/drivers/power/supply/rk818_battery.c b/kernel-5.10/drivers/power/supply/rk818_battery.c
+index 67cabe01c5..477cac0975 100644
+--- a/kernel-5.10/drivers/power/supply/rk818_battery.c
++++ b/kernel-5.10/drivers/power/supply/rk818_battery.c
+@@ -413,6 +413,10 @@ static int rk818_bat_get_rsoc(struct rk818_battery *di)
+ 	return (remain_cap + di->fcc / 200) * 100 / DIV(di->fcc);
+ }
+ 
++static void rk818_bat_force_calib(struct rk818_battery *di);
++static int rk818_bat_get_calib_voltage(struct rk818_battery *di);
++static u16 rk818_bat_get_relax_voltage(struct rk818_battery *di);
++
+ static ssize_t bat_info_store(struct device *dev, struct device_attribute *attr,
+ 			      const char *buf, size_t count)
+ {
+@@ -430,6 +434,8 @@ static ssize_t bat_info_store(struct device *dev, struct device_attribute *attr,
+ 	else if (cmd == 'c')
+ 		rk818_bat_clear_bits(di, RK818_MISC_MARK_REG,
+ 				     FG_RESET_LATE | FG_RESET_NOW);
++	else if (cmd == 'o')
++		rk818_bat_force_calib(di);
+ 	else if (cmd == 'r')
+ 		BAT_INFO("0x%2x\n", rk818_bat_read(di, RK818_MISC_MARK_REG));
+ 	else
+@@ -557,6 +563,37 @@ static int rk818_bat_get_avg_voltage(struct rk818_battery *di)
+ 	return vol;
+ }
+ 
++/*
++ * Return a trusted voltage for OCV/SOC calculation.
++ *
++ * After the battery is disconnected and reconnected (or after a full power
++ * loss) the RK818 BAT_OCV register may still hold 0 / an invalid value until
++ * the next relax-mode update, which made the reported capacity drop to 0%.
++ * Fall back to the measured battery/relax voltage when the OCV register is
++ * clearly invalid or far away from the real battery voltage.
++ */
++static int rk818_bat_get_calib_voltage(struct rk818_battery *di)
++{
++	int ocv_vol = rk818_bat_get_ocv_voltage(di);
++	int avg_vol = rk818_bat_get_avg_voltage(di);
++	int relax_vol = rk818_bat_get_relax_voltage(di);
++
++	if (relax_vol >= 3000 && relax_vol <= 4500 &&
++	    abs(relax_vol - avg_vol) < 300)
++		return relax_vol;
++
++	if (avg_vol >= 3000 && avg_vol <= 4500) {
++		if (ocv_vol < 3000 || ocv_vol > 4500 ||
++		    abs(ocv_vol - avg_vol) > 250) {
++			BAT_INFO("invalid ocv %d, use measured voltage %d\n",
++				 ocv_vol, avg_vol);
++			return avg_vol;
++		}
++	}
++
++	return ocv_vol;
++}
++
+ static bool is_rk818_bat_relax_mode(struct rk818_battery *di)
+ {
+ 	u8 status;
+@@ -834,7 +871,7 @@ static void rk818_bat_init_age_algorithm(struct rk818_battery *di)
+ 
+ 	if (di->is_first_power_on || is_rk818_bat_ocv_valid(di)) {
+ 		DBG("<%s> enter.\n", __func__);
+-		ocv_vol = rk818_bat_get_ocv_voltage(di);
++		ocv_vol = rk818_bat_get_calib_voltage(di);
+ 		ocv_soc = rk818_bat_vol_to_ocvsoc(di, ocv_vol);
+ 		ocv_cap = rk818_bat_vol_to_ocvcap(di, ocv_vol);
+ 		if (ocv_soc < 20) {
+@@ -1034,14 +1071,20 @@ static int rk818_battery_get_property(struct power_supply *psy,
+ 			val->intval = VIRTUAL_TEMPERATURE;
+ 		break;
+ 	case POWER_SUPPLY_PROP_STATUS:
+-		if (di->pdata->bat_mode == MODE_VIRTUAL)
++		if (di->pdata->bat_mode == MODE_VIRTUAL) {
+ 			val->intval = VIRTUAL_STATUS;
+-		else if (di->dsoc == 100)
+-			val->intval = POWER_SUPPLY_STATUS_FULL;
+-		else if (rk818_bat_get_charge_state(di))
+-			val->intval = POWER_SUPPLY_STATUS_CHARGING;
+-		else
++		} else if (rk818_bat_get_charge_state(di)) {
++			/* Only report FULL while a charger is actually online;
++			 * otherwise unplugging at 100% keeps reporting FULL and
++			 * the framework keeps the battery LED lit forever.
++			 */
++			if (di->dsoc == 100)
++				val->intval = POWER_SUPPLY_STATUS_FULL;
++			else
++				val->intval = POWER_SUPPLY_STATUS_CHARGING;
++		} else {
+ 			val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
++		}
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_COUNTER:
+ 		val->intval = di->charge_count;
+@@ -1195,6 +1238,30 @@ static int rk818_bat_get_prev_dsoc(struct rk818_battery *di)
+ 	return rk818_bat_read(di, RK818_SOC_REG);
+ }
+ 
++static void rk818_bat_force_calib(struct rk818_battery *di)
++{
++	int vol, soc, cap;
++
++	if (!is_rk818_bat_exist(di)) {
++		BAT_INFO("force calib skipped: no battery\n");
++		return;
++	}
++
++	vol = rk818_bat_get_calib_voltage(di);
++	soc = rk818_bat_vol_to_ocvsoc(di, vol);
++	cap = rk818_bat_vol_to_ocvcap(di, vol);
++	di->fcc = rk818_bat_get_fcc(di);
++	rk818_bat_init_coulomb_cap(di, cap);
++	di->dsoc = soc;
++	di->rsoc = rk818_bat_get_rsoc(di);
++	rk818_bat_save_dsoc(di, di->dsoc);
++	rk818_bat_save_cap(di, di->remain_cap);
++	di->is_force_calib = true;
++	BAT_INFO("force calib: vol=%d, dsoc=%d, rsoc=%d, cap=%d, fcc=%d\n",
++		 vol, di->dsoc, di->rsoc, di->remain_cap, di->fcc);
++	power_supply_changed(di->bat);
++}
++
+ static void rk818_bat_save_reboot_cnt(struct rk818_battery *di, u8 save_cnt)
+ {
+ 	rk818_bat_write(di, RK818_REBOOT_CNT_REG, save_cnt);
+@@ -1260,7 +1327,7 @@ static void rk818_bat_first_pwron(struct rk818_battery *di)
+ 	int ocv_vol;
+ 
+ 	rk818_bat_save_fcc(di, di->design_cap);
+-	ocv_vol = rk818_bat_get_ocv_voltage(di);
++	ocv_vol = rk818_bat_get_calib_voltage(di);
+ 	di->fcc = rk818_bat_get_fcc(di);
+ 	di->nac = rk818_bat_vol_to_ocvcap(di, ocv_vol);
+ 	di->rsoc = rk818_bat_vol_to_ocvsoc(di, ocv_vol);
+@@ -1297,7 +1364,7 @@ static void rk818_bat_not_first_pwron(struct rk818_battery *di)
+ 		pre_soc = di->rsoc;
+ 		goto finish;
+ 	} else if (di->is_ocv_calib) {
+-		ocv_vol = rk818_bat_get_ocv_voltage(di);
++		ocv_vol = rk818_bat_get_calib_voltage(di);
+ 		ocv_soc = rk818_bat_vol_to_ocvsoc(di, ocv_vol);
+ 		ocv_cap = rk818_bat_vol_to_ocvcap(di, ocv_vol);
+ 		pre_cap = ocv_cap;
+@@ -1313,7 +1380,7 @@ static void rk818_bat_not_first_pwron(struct rk818_battery *di)
+ 		}
+ 		BAT_INFO("OCV calib: cap=%d, rsoc=%d\n", ocv_cap, ocv_soc);
+ 	} else if (di->pwroff_min > 0) {
+-		ocv_vol = rk818_bat_get_ocv_voltage(di);
++		ocv_vol = rk818_bat_get_calib_voltage(di);
+ 		ocv_soc = rk818_bat_vol_to_ocvsoc(di, ocv_vol);
+ 		ocv_cap = rk818_bat_vol_to_ocvcap(di, ocv_vol);
+ 		di->force_pre_dsoc = pre_soc;
+@@ -1328,6 +1395,23 @@ static void rk818_bat_not_first_pwron(struct rk818_battery *di)
+ 	}
+ 
+ finish:
++	/*
++	 * Safety net for battery reconnect / fuel-gauge RAM loss: if the
++	 * stored dsoc is 0 but the measured voltage is healthy, re-estimate
++	 * SOC/capacity from voltage instead of reporting 0%.
++	 */
++	if (pre_soc <= 0) {
++		ocv_vol = rk818_bat_get_calib_voltage(di);
++		ocv_soc = rk818_bat_vol_to_ocvsoc(di, ocv_vol);
++		ocv_cap = rk818_bat_vol_to_ocvcap(di, ocv_vol);
++		if (ocv_vol >= 3500 && ocv_soc > 0) {
++			BAT_INFO("auto recalib from 0: vol=%d soc=%d cap=%d\n",
++				 ocv_vol, ocv_soc, ocv_cap);
++			pre_soc = ocv_soc;
++			pre_cap = ocv_cap;
++			di->is_force_calib = true;
++		}
++	}
+ 	di->dsoc = pre_soc;
+ 	di->nac = pre_cap;
+ 	if (di->nac < 0)
+@@ -2095,6 +2179,19 @@ static void rk818_bat_finish_algorithm(struct rk818_battery *di)
+ 
+ 	/* dsoc */
+ 	if (di->dsoc < 100) {
++		/*
++		 * 1r1b-m10: when the battery is physically full (rsoc >= 100)
++		 * show 100% immediately instead of ramping dsoc up slowly
++		 * (the ramp is ~284s per 1%, and any drop out of CHARGE_FINISH
++		 * resets it, so the display got stuck at e.g. 81%).
++		 */
++		if (di->rsoc >= 100) {
++			di->dsoc = 100;
++			di->finish_base = 0;
++			BAT_INFO("battery full: dsoc forced to 100 (rsoc=%d)\n",
++				 di->rsoc);
++			return;
++		}
+ 		if (!di->finish_base)
+ 			di->finish_base = get_boot_sec();
+ 		finish_current = (di->rsoc - di->dsoc) >  FINISH_MAX_SOC_DELAY ?
+@@ -2540,19 +2637,23 @@ static void rk818_bat_power_supply_changed(struct rk818_battery *di)
+ {
+ 	u8 status, thermal;
+ 	static int old_soc = -1;
++	static int old_charging = -1;
++	int charging;
+ 
+ 	if (di->dsoc > 100)
+ 		di->dsoc = 100;
+ 	else if (di->dsoc < 0)
+ 		di->dsoc = 0;
+ 
+-	if (di->dsoc == old_soc)
++	charging = rk818_bat_get_charge_state(di);
++	if (di->dsoc == old_soc && charging == old_charging)
+ 		return;
+ 
+ 	thermal = rk818_bat_read(di, RK818_THERMAL_REG);
+ 	status = rk818_bat_read(di, RK818_SUP_STS_REG);
+ 	status = (status & CHRG_STATUS_MSK) >> 4;
+ 	old_soc = di->dsoc;
++	old_charging = charging;
+ 	di->last_dsoc = di->dsoc;
+ 	power_supply_changed(di->bat);
+ 	BAT_INFO("changed: dsoc=%d, rsoc=%d, v=%d, ov=%d c=%d, "
+diff --git a/kernel-5.10/drivers/power/supply/rk818_charger.c b/kernel-5.10/drivers/power/supply/rk818_charger.c
+index 56961effd1..6d5b61436a 100644
+--- a/kernel-5.10/drivers/power/supply/rk818_charger.c
++++ b/kernel-5.10/drivers/power/supply/rk818_charger.c
+@@ -22,6 +22,7 @@
+ #include <linux/irqdomain.h>
+ #include <linux/jiffies.h>
+ #include <linux/kernel.h>
++#include <linux/ktime.h>
+ #include <linux/mfd/rk808.h>
+ #include <linux/module.h>
+ #include <linux/of_device.h>
+@@ -33,9 +34,13 @@
+ #include <linux/rk_keys.h>
+ #include <linux/rtc.h>
+ #include <linux/timer.h>
++#include <linux/usb.h>
+ #include <linux/workqueue.h>
+ #include "rk818_battery.h"
+ 
++extern int extcon_set_state(struct extcon_dev *edev, unsigned int id, bool state);
++extern int extcon_set_state_sync(struct extcon_dev *edev, unsigned int id, bool state);
++
+ static int dbg_enable = 0;
+ module_param_named(dbg_level, dbg_enable, int, 0644);
+ 
+@@ -120,6 +125,7 @@ struct charger_platform_data {
+ 	u32 max_chrg_voltage;
+ 	u32 pwroff_vol;
+ 	u32 power_dc2otg;
++	bool host_vbus_boost;
+ 	u32 dc_det_level;
+ 	int dc_det_pin;
+ 	bool support_dc_det;
+@@ -153,6 +159,11 @@ struct rk818_charger {
+ 	struct delayed_work finish_sig_work;
+ 	struct delayed_work irq_work;
+ 	struct delayed_work ts2_vol_work;
++	struct delayed_work host_boost_work;
++	struct notifier_block usb_nb;
++	int usb_host_devs;
++	bool host_probe_active;
++	unsigned long host_hold_until;
+ 	struct notifier_block bc_nb;
+ 	struct notifier_block cable_cg_nb;
+ 	struct notifier_block cable_host_nb;
+@@ -162,6 +173,10 @@ struct rk818_charger {
+ 	enum charger_t usb_charger;
+ 	enum charger_t dc_charger;
+ 	struct regulator *otg5v_rdev;
++	struct regulator *host_vbus_rdev;
++	bool host_vbus_on;
++	bool otg_irq_disabled;
++	ktime_t otg_on_time;
+ 	u8 ac_in;
+ 	u8 usb_in;
+ 	u8 otg_in;	/* OTG device attached status */
+@@ -575,6 +590,9 @@ static void rk818_cg_set_chrg_param(struct rk818_charger *cg,
+ {
+ 	u8 buf;
+ 
++	if (!cg->usb_psy || !cg->ac_psy)
++		return;
++
+ 	switch (charger) {
+ 	case USB_TYPE_NONE_CHARGER:
+ 		cg->usb_in = 0;
+@@ -593,7 +611,9 @@ static void rk818_cg_set_chrg_param(struct rk818_charger *cg,
+ 		cg->prop_status = POWER_SUPPLY_STATUS_CHARGING;
+ 		if (cg->dc_in == 0) {
+ 			rk818_cg_set_chrg_current(cg, cg->chrg_current);
+-			rk818_cg_set_input_current(cg, INPUT_CUR450MA);
++			/* SDP: 450mA was too low to charge while the system is
++			 * awake / screen-off with USB attached; allow 850mA. */
++			rk818_cg_set_input_current(cg, INPUT_CUR850MA);
+ 		}
+ 		power_supply_changed(cg->usb_psy);
+ 		power_supply_changed(cg->ac_psy);
+@@ -677,6 +697,17 @@ static void rk818_cg_set_chrg_param(struct rk818_charger *cg,
+ 	if (cg->finish_sig_wq)
+ 		queue_delayed_work(cg->finish_sig_wq, &cg->finish_sig_work,
+ 				   msecs_to_jiffies(1000));
++
++	/* Battery status depends on charger online state; notify promptly
++	 * so the framework updates the charging LED right on plug/unplug. */
++	{
++		struct power_supply *bat = power_supply_get_by_name("battery");
++
++		if (bat) {
++			power_supply_changed(bat);
++			power_supply_put(bat);
++		}
++	}
+ }
+ 
+ static void rk818_cg_set_otg_in(struct rk818_charger *cg, int online)
+@@ -684,6 +715,98 @@ static void rk818_cg_set_otg_in(struct rk818_charger *cg, int online)
+ 	cg->otg_in = online;
+ }
+ 
++static void rk818_cg_set_otg_power(struct rk818_charger *cg, int state);
++static void rk818_cg_host_vbus(struct rk818_charger *cg, bool on);
++
++static struct rk818_charger *rk818_cg_host_boost_cg;
++static atomic_t rk818_cg_ext_vbus_flag = ATOMIC_INIT(0);
++
++void rk818_charger_ext_vbus_event(void)
++{
++	struct rk818_charger *cg = READ_ONCE(rk818_cg_host_boost_cg);
++
++	if (!cg)
++		return;
++	atomic_set(&rk818_cg_ext_vbus_flag, 1);
++	schedule_delayed_work(&cg->host_boost_work, 0);
++}
++EXPORT_SYMBOL_GPL(rk818_charger_ext_vbus_event);
++
++static int rk818_cg_usb_notify(struct notifier_block *nb,
++			       unsigned long action, void *data)
++{
++	struct rk818_charger *cg =
++		container_of(nb, struct rk818_charger, usb_nb);
++	struct usb_device *udev = data;
++
++	if (!udev || !udev->parent)	/* skip root hubs */
++		return NOTIFY_DONE;
++
++	if (action == USB_DEVICE_ADD) {
++		cg->usb_host_devs++;
++		CG_INFO("usb device added (%d attached)\n", cg->usb_host_devs);
++	} else if (action == USB_DEVICE_REMOVE) {
++		if (cg->usb_host_devs > 0)
++			cg->usb_host_devs--;
++		CG_INFO("usb device removed (%d attached)\n", cg->usb_host_devs);
++	}
++
++	return NOTIFY_DONE;
++}
++
++static void rk818_cg_host_boost_work(struct work_struct *work)
++{
++	struct rk818_charger *cg = container_of(work, struct rk818_charger,
++						host_boost_work.work);
++
++	if (!cg->pdata->host_vbus_boost)
++		return;
++
++	/* external charger known: keep host VBUS boost off */
++	if (cg->usb_in || cg->ac_in || cg->dc_in) {
++		if (cg->otg_pmic5v)
++			rk818_cg_set_otg_power(cg, USB_OTG_POWER_OFF);
++		goto out;
++	}
++
++	/* DWC3 saw an external host reset: back off and let charger detect */
++	if (atomic_xchg(&rk818_cg_ext_vbus_flag, 0) && cg->otg_pmic5v) {
++		CG_INFO("host-boost: external host detected -> charger mode\n");
++		cg->host_hold_until = jiffies + 5 * HZ;
++		rk818_cg_set_otg_power(cg, USB_OTG_POWER_OFF);
++		goto out;
++	}
++
++	if (time_before(jiffies, cg->host_hold_until))
++		goto out;
++
++	/* battery operation: keep the 5V boost + host VBUS switch on so the
++	 * USB-A port is powered (same as the stock behaviour).  We do NOT
++	 * drive extcon here: the micro-USB DWC3 port must stay peripheral so
++	 * that plugging a PC is detected as a charger again.
++	 */
++	if (!cg->otg_pmic5v) {
++		CG_INFO("host-boost: enable otg5v (battery host power)\n");
++		rk818_cg_set_otg_power(cg, USB_OTG_POWER_ON);
++	}
++out:
++	schedule_delayed_work(&cg->host_boost_work, msecs_to_jiffies(1000));
++}
++
++static void rk818_cg_host_vbus(struct rk818_charger *cg, bool on)
++{
++	if (!cg->pdata->host_vbus_boost || !cg->host_vbus_rdev)
++		return;
++
++	if (on && !cg->host_vbus_on) {
++		if (regulator_enable(cg->host_vbus_rdev) == 0)
++			cg->host_vbus_on = true;
++	} else if (!on && cg->host_vbus_on) {
++		regulator_disable(cg->host_vbus_rdev);
++		cg->host_vbus_on = false;
++	}
++}
++
+ static void rk818_cg_set_otg_power(struct rk818_charger *cg, int state)
+ {
+ 	int ret;
+@@ -707,8 +830,13 @@ static void rk818_cg_set_otg_power(struct rk818_charger *cg, int state)
+ 				}
+ 			}
+ 			cg->otg_pmic5v = 1;
+-			disable_irq(cg->plugin_irq);
+-			disable_irq(cg->plugout_irq);
++			cg->otg_on_time = ktime_get();
++			if (!cg->pdata->host_vbus_boost) {
++				disable_irq(cg->plugin_irq);
++				disable_irq(cg->plugout_irq);
++				cg->otg_irq_disabled = true;
++			}
++			rk818_cg_host_vbus(cg, true);
+ 			CG_INFO("enable otg5v\n");
+ 		}
+ 		break;
+@@ -731,8 +859,12 @@ static void rk818_cg_set_otg_power(struct rk818_charger *cg, int state)
+ 				}
+ 			}
+ 			cg->otg_pmic5v = 0;
+-			enable_irq(cg->plugin_irq);
+-			enable_irq(cg->plugout_irq);
++			if (cg->otg_irq_disabled) {
++				enable_irq(cg->plugin_irq);
++				enable_irq(cg->plugout_irq);
++				cg->otg_irq_disabled = false;
++			}
++			rk818_cg_host_vbus(cg, false);
+ 			CG_INFO("disable otg5v\n");
+ 		}
+ 		break;
+@@ -1017,16 +1149,34 @@ static void rk818_cg_irq_delay_work(struct work_struct *work)
+ 	struct rk818_charger *cg = container_of(work,
+ 			struct rk818_charger, irq_work.work);
+ 
++	if (cg->host_probe_active) {
++		cg->plugin_trigger = 0;
++		cg->plugout_trigger = 0;
++		return;
++	}
++
+ 	if (cg->plugin_trigger) {
+-		CG_INFO("pmic: plug in\n");
+ 		cg->plugin_trigger = 0;
++		if (cg->pdata->host_vbus_boost && cg->otg_pmic5v) {
++			s64 ms = ktime_ms_delta(ktime_get(), cg->otg_on_time);
++
++			if (ms < 800) {
++				CG_INFO("pmic: plug in ignored (host boost self-trigger, %lld ms)\n",
++					ms);
++				return;
++			}
++			CG_INFO("pmic: external vbus while host boost on (%lld ms)\n",
++				ms);
++			rk818_cg_set_otg_power(cg, USB_OTG_POWER_OFF);
++		}
++		CG_INFO("pmic: plug in\n");
+ 		rk_send_wakeup_key();
+ 		if (cg->pdata->extcon)
+ 			queue_delayed_work(cg->usb_charger_wq, &cg->usb_work,
+ 					   msecs_to_jiffies(10));
+ 	} else if (cg->plugout_trigger) {
+-		CG_INFO("pmic: plug out\n");
+ 		cg->plugout_trigger = 0;
++		CG_INFO("pmic: plug out\n");
+ 		rk818_cg_set_chrg_param(cg, USB_TYPE_NONE_CHARGER);
+ 		rk818_cg_set_chrg_param(cg, DC_TYPE_NONE_CHARGER);
+ 		rk_send_wakeup_key();
+@@ -1563,6 +1713,16 @@ static int rk818_cg_get_otg5v_regulator(struct rk818_charger *cg)
+ 		dev_warn(cg->dev, "failed to get otg regulator: %d\n", ret);
+ 	}
+ 
++	if (cg->pdata->host_vbus_boost) {
++		cg->host_vbus_rdev = devm_regulator_get(cg->dev, "vcc5v0_host");
++		if (IS_ERR(cg->host_vbus_rdev)) {
++			dev_warn(cg->dev,
++				 "failed to get vcc5v0_host regulator: %ld\n",
++				 PTR_ERR(cg->host_vbus_rdev));
++			cg->host_vbus_rdev = NULL;
++		}
++	}
++
+ 	return 0;
+ }
+ 
+@@ -1615,6 +1775,9 @@ static int rk818_cg_parse_dt(struct rk818_charger *cg)
+ 	if (ret < 0)
+ 		dev_err(dev, "power_dc2otg missing!\n");
+ 
++	pdata->host_vbus_boost = of_property_read_bool(np,
++						      "rockchip,host-vbus-boost");
++
+ 	ret = of_property_read_u32(np, "sample_res", &pdata->sample_res);
+ 	if (ret < 0) {
+ 		pdata->sample_res = SAMPLE_RES_20MR;
+@@ -1736,6 +1899,18 @@ static int rk818_charger_probe(struct platform_device *pdev)
+ 		goto irq_fail;
+ 	}
+ 
++	if (cg->pdata->host_vbus_boost) {
++		INIT_DELAYED_WORK(&cg->host_boost_work,
++				  rk818_cg_host_boost_work);
++		cg->host_hold_until = jiffies + 4 * HZ;
++		cg->usb_nb.notifier_call = rk818_cg_usb_notify;
++		usb_register_notify(&cg->usb_nb);
++		rk818_cg_host_boost_cg = cg;
++		schedule_delayed_work(&cg->host_boost_work,
++				      msecs_to_jiffies(1000));
++		CG_INFO("host-vbus-boost enabled (periodic host probe)\n");
++	}
++
+ 	CG_INFO("driver version: %s\n", CG_DRIVER_VERSION);
+ 
+ 	return 0;
+@@ -1788,6 +1963,12 @@ static void rk818_charger_shutdown(struct platform_device *pdev)
+ 		cancel_delayed_work_sync(&cg->discnt_work);
+ 	}
+ 
++	if (cg->pdata->host_vbus_boost) {
++		if (rk818_cg_host_boost_cg == cg)
++			rk818_cg_host_boost_cg = NULL;
++		cancel_delayed_work_sync(&cg->host_boost_work);
++		usb_unregister_notify(&cg->usb_nb);
++	}
+ 	rk818_cg_set_otg_power(cg, USB_OTG_POWER_OFF);
+ 	disable_irq(cg->plugin_irq);
+ 	disable_irq(cg->plugout_irq);
+diff --git a/kernel-5.10/drivers/usb/dwc3/core.c b/kernel-5.10/drivers/usb/dwc3/core.c
+index f6f69adc78..12f973fb14 100644
+--- a/kernel-5.10/drivers/usb/dwc3/core.c
++++ b/kernel-5.10/drivers/usb/dwc3/core.c
+@@ -1706,7 +1706,8 @@ static int dwc3_probe(struct platform_device *pdev)
+ 	    of_device_is_compatible(dev->parent->of_node,
+ 				    "rockchip,rk3399-dwc3")) {
+ #if defined(CONFIG_ARCH_ROCKCHIP) && defined(CONFIG_NO_GKI)
+-		pm_runtime_set_autosuspend_delay(dev, 100);
++		/* keep the link awake so adb does not drop when the screen is off */
++		pm_runtime_set_autosuspend_delay(dev, -1);
+ #endif
+ 		pm_runtime_allow(dev);
+ 		pm_runtime_put_sync_suspend(dev);
+diff --git a/kernel-5.10/drivers/usb/dwc3/gadget.c b/kernel-5.10/drivers/usb/dwc3/gadget.c
+index 914d170d25..536df7059c 100644
+--- a/kernel-5.10/drivers/usb/dwc3/gadget.c
++++ b/kernel-5.10/drivers/usb/dwc3/gadget.c
+@@ -27,6 +27,10 @@
+ #include "gadget.h"
+ #include "io.h"
+ 
++#if IS_ENABLED(CONFIG_CHARGER_RK818)
++extern void rk818_charger_ext_vbus_event(void);
++#endif
++
+ #define DWC3_ALIGN_FRAME(d, n)	(((d)->frame_number + ((d)->interval * (n))) \
+ 					& ~((d)->interval - 1))
+ 
+@@ -4429,6 +4433,9 @@ static void dwc3_gadget_interrupt(struct dwc3 *dwc,
+ 		break;
+ 	case DWC3_DEVICE_EVENT_RESET:
+ 		dev_info(dwc->dev, "device reset\n");
++#if IS_ENABLED(CONFIG_CHARGER_RK818)
++		rk818_charger_ext_vbus_event();
++#endif
+ 		dwc3_gadget_reset_interrupt(dwc);
+ 		break;
+ 	case DWC3_DEVICE_EVENT_CONNECT_DONE:
+diff --git a/kernel-5.10/include/drm/bridge/dw_mipi_dsi.h b/kernel-5.10/include/drm/bridge/dw_mipi_dsi.h
+index 3b86b7d8b0..3d38d217c6 100644
+--- a/kernel-5.10/include/drm/bridge/dw_mipi_dsi.h
++++ b/kernel-5.10/include/drm/bridge/dw_mipi_dsi.h
+@@ -60,9 +60,10 @@ struct dw_mipi_dsi_plat_data {
+ 	void *priv_data;
+ };
+ 
+-struct dw_mipi_dsi *dw_mipi_dsi_probe(struct platform_device *pdev,
+-				      const struct dw_mipi_dsi_plat_data
+-				      *plat_data);
++struct dw_mipi_dsi *
++dw_mipi_dsi_probe(struct platform_device *pdev,
++		  const struct dw_mipi_dsi_plat_data *plat_data);
++void dw_mipi_dsi_loader_protect(struct dw_mipi_dsi *dsi, bool on);
+ void dw_mipi_dsi_remove(struct dw_mipi_dsi *dsi);
+ int dw_mipi_dsi_bind(struct dw_mipi_dsi *dsi, struct drm_encoder *encoder);
+ void dw_mipi_dsi_unbind(struct dw_mipi_dsi *dsi);
+diff --git a/kernel-5.10/sound/soc/codecs/Kconfig b/kernel-5.10/sound/soc/codecs/Kconfig
+index cb3b581dbf..cb34a3b0cb 100644
+--- a/kernel-5.10/sound/soc/codecs/Kconfig
++++ b/kernel-5.10/sound/soc/codecs/Kconfig
+@@ -1413,6 +1413,13 @@ config SND_SOC_TAS2770
+ 	tristate "Texas Instruments TAS2770 speaker amplifier"
+ 	depends on I2C
+ 
++config SND_SOC_TAS5805M
++	tristate "Texas Instruments TAS5805M digital audio amplifier"
++	depends on I2C
++	help
++	  Enable support for the Texas Instruments TAS5805M class-D audio
++	  amplifier with integrated DSP.
++
+ config SND_SOC_TAS5086
+ 	tristate "Texas Instruments TAS5086 speaker amplifier"
+ 	depends on I2C
+diff --git a/kernel-5.10/sound/soc/codecs/Makefile b/kernel-5.10/sound/soc/codecs/Makefile
+index fd3e6861e7..690b9d0ade 100644
+--- a/kernel-5.10/sound/soc/codecs/Makefile
++++ b/kernel-5.10/sound/soc/codecs/Makefile
+@@ -228,6 +228,7 @@ snd-soc-sta529-objs := sta529.o
+ snd-soc-stac9766-objs := stac9766.o
+ snd-soc-sti-sas-objs := sti-sas.o
+ snd-soc-tas5086-objs := tas5086.o
++snd-soc-tas5805m-objs := tas5805m.o
+ snd-soc-tas571x-objs := tas571x.o
+ snd-soc-tas5720-objs := tas5720.o
+ snd-soc-tas6424-objs := tas6424.o
+@@ -555,6 +556,7 @@ obj-$(CONFIG_SND_SOC_STAC9766)	+= snd-soc-stac9766.o
+ obj-$(CONFIG_SND_SOC_STI_SAS)	+= snd-soc-sti-sas.o
+ obj-$(CONFIG_SND_SOC_TAS2552)	+= snd-soc-tas2552.o
+ obj-$(CONFIG_SND_SOC_TAS2562)	+= snd-soc-tas2562.o
++obj-$(CONFIG_SND_SOC_TAS5805M)	+= snd-soc-tas5805m.o
+ obj-$(CONFIG_SND_SOC_TAS2764)	+= snd-soc-tas2764.o
+ obj-$(CONFIG_SND_SOC_TAS5086)	+= snd-soc-tas5086.o
+ obj-$(CONFIG_SND_SOC_TAS571X)	+= snd-soc-tas571x.o
+diff --git a/kernel-5.10/sound/soc/codecs/rt5651.c b/kernel-5.10/sound/soc/codecs/rt5651.c
+index 2dd8d6d4f8..badbf0a880 100644
+--- a/kernel-5.10/sound/soc/codecs/rt5651.c
++++ b/kernel-5.10/sound/soc/codecs/rt5651.c
+@@ -359,6 +359,8 @@ static const struct snd_kcontrol_new rt5651_snd_controls[] = {
+ 	/* OUTPUT Control */
+ 	SOC_DOUBLE_TLV("OUT Playback Volume", RT5651_LOUT_CTRL1,
+ 		RT5651_L_VOL_SFT, RT5651_R_VOL_SFT, 39, 1, out_vol_tlv),
++	/* LOUT differential (mono speaker) */
++	SOC_SINGLE("LOUT DIFF Switch", RT5651_LOUT_CTRL2, 15, 1, 0),
+ 
+ 	/* DAC Digital Volume */
+ 	SOC_DOUBLE("DAC2 Playback Switch", RT5651_DAC2_CTRL,

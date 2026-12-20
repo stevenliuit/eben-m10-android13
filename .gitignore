@@ -1,0 +1,7 @@
+# local build outputs / large firmware images (not part of docs/source repo)
+*.img
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+__pycache__/

@@ -1,0 +1,462 @@
+/*
+ * 1r1b-m10 (E人E本 RK3399-MID) board additions for Rockchip 5.10 / Android 13.
+ *
+ * Base board: rk3399-mid-818-android.dts (RK818 PMIC, battery, vibrator,
+ * adc-keys, headset, PWM backlight, eMMC/SD, USB/Type-C).
+ *
+ * This file replaces the sibling board's eDP panel + Goodix GT9xx + ES8316
+ * + LSM330 sensor set with the E人E本 hardware:
+ *   - 1536x2048 8-lane dual-channel MIPI DSI panel (simple-panel-dsi)
+ *   - FocalTech FTS touch on i2c5 (0x38)
+ *   - Wacom EMR digitizer on i2c3 (0x09)
+ *   - bq27x00 fuel gauge on i2c4 (0x55)
+ *   - gs_lis3dh accelerometer on i2c4 (0x19)
+ *   - RT5651 codec on i2c1 (0x1a)
+ *   - CCM3310S security chip on spi1 (cs0)
+ */
+
+/* ------------------------------------------------------------------ */
+/* 1. Display: 1536x2048 dual-channel MIPI DSI                        */
+/* ------------------------------------------------------------------ */
+
+/* The sibling board uses eDP; the E人E本 uses DSI. */
+&edp {
+	status = "disabled";
+};
+
+&route_edp {
+	status = "disabled";
+};
+
+&edp_panel {
+	status = "disabled";
+};
+
+&cdn_dp {
+	status = "disabled";
+};
+
+&dp_in_vopb {
+	status = "disabled";
+};
+
+&dsi {
+	status = "okay";
+	rockchip,dual-channel = <&dsi1>;
+	/* stock value (v45 tried 700: no effect on the flicker) */
+	rockchip,lane-rate = <804>;
+
+	panel@0 {
+		compatible = "simple-panel-dsi";
+		reg = <0>;
+		backlight = <&backlight>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&panel_reset_gpio &panel_avdden_gpio &panel_aveeen_gpio>;
+		reset-gpios = <&gpio3 8 GPIO_ACTIVE_HIGH>;
+		/* E人E本 panel rails: gpio2 pin 27 / pin 28 */
+		avdden-gpios = <&gpio2 27 GPIO_ACTIVE_HIGH>;
+		aveeen-gpios = <&gpio2 28 GPIO_ACTIVE_HIGH>;
+
+		prepare-delay-ms = <25>;
+		reset-delay-ms = <20>;
+		init-delay-ms = <30>;
+		enable-delay-ms = <20>;
+		disable-delay-ms = <20>;
+		unprepare-delay-ms = <20>;
+
+		width-mm = <120>;
+		height-mm = <160>;
+
+		/* 0xA03 = VIDEO | VIDEO_BURST | VIDEO_NO_HSA | CLOCK_NON_CONTINUOUS */
+		dsi,flags = <0xA03>;
+		/* MIPI_DSI_FMT_RGB888 */
+		dsi,format = <0>;
+		dsi,lanes = <4>;
+
+		panel-init-sequence = [
+			05 78 01 11
+			15 00 02 51 ff
+			15 00 02 55 02
+			15 00 02 53 2c
+			05 78 01 29
+		];
+		panel-exit-sequence = [
+			15 00 02 53 00
+			05 78 01 28
+			05 98 01 10
+		];
+
+		display-timings {
+			native-mode = <&timing0>;
+			timing0: timing0 {
+				/* stock 246 MHz = 59.7 Hz (v43 tried 200 MHz: no effect) */
+				clock-frequency = <246000000>;
+				hactive = <1536>;
+				vactive = <2048>;
+				hfront-porch = <180>;
+				hback-porch = <180>;
+				hsync-len = <57>;
+				vfront-porch = <24>;
+				vback-porch = <20>;
+				vsync-len = <17>;
+				hsync-active = <0>;
+				vsync-active = <0>;
+				de-active = <0>;
+				pixelclk-active = <0>;
+			};
+		};
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			port@0 {
+				reg = <0>;
+				panel_in_dsi: endpoint {
+					remote-endpoint = <&dsi_out_panel>;
+				};
+			};
+		};
+	};
+
+	ports {
+		port@1 {
+			reg = <1>;
+			dsi_out_panel: endpoint {
+				remote-endpoint = <&panel_in_dsi>;
+			};
+		};
+	};
+};
+
+&dsi1 {
+	status = "okay";
+};
+
+/*
+ * Dual-channel MIPI DSI: only VOPB feeds the DSI master.  dsi1 is the
+ * internal slave channel of the 8-lane link; its VOPB/VOPL inputs must
+ * stay disabled or it binds as an independent encoder and runtime-PM
+ * can gate the shared VIO domain (slave FIFO write timeouts).
+ */
+&vopb {
+    /*
+     * v40: on this panel the VOP's first DSI half ends up on the RIGHT
+     * half of the screen and the second half on the LEFT (verified on
+     * hardware: with data01_swap = 0 the left side shows the right half
+     * of the frame and vice versa, content clean, seam static).
+     * rockchip,dual-channel-swap makes VOP SYS_CTRL.data01_swap = 1 and
+     * restores the correct left/right order.
+     */
+    rockchip,dual-channel-swap;
+};
+
+&dsi_in_vopb {
+    status = "okay";
+};
+
+&dsi_in_vopl {
+    status = "disabled";
+};
+
+&dsi1_in_vopb {
+    status = "disabled";
+};
+
+&dsi1_in_vopl {
+    status = "disabled";
+};
+
+&route_dsi {
+    status = "okay";
+    connect = <&vopb_out_dsi>;
+};
+
+
+/* ------------------------------------------------------------------ */
+/* 2. Touch: FocalTech FTS + Wacom EMR                                */
+/* ------------------------------------------------------------------ */
+
+&i2c5 {
+	status = "okay";
+
+	/* sibling board's Goodix panel is not present on 1r1b-m10 */
+	gt9xx: gt9xx@14 {
+		status = "disabled";
+	};
+
+	focaltech@38 {
+		compatible = "focaltech,fts";
+		reg = <0x38>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&fts_int &fts_rst>;
+		focaltech,max-touch-number = <10>;
+		focaltech,display-coords = <0 0 1536 2048>;
+		focaltech,swap-xy = <0>;
+		interrupt-parent = <&gpio3>;
+		interrupts = <13 IRQ_TYPE_LEVEL_LOW>;
+		focaltech,irq-gpio = <&gpio3 13 IRQ_TYPE_LEVEL_LOW>;
+		focaltech,reset-gpio = <&gpio3 12 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&i2c3 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	wacom@09 {
+		status = "okay";
+		/* 5.10 driver matches i2c_device_id "WAC_I2C_EMR" */
+		compatible = "WAC_I2C_EMR", "wacom,wac_i2c_emr";
+		reg = <0x9>;
+		/* mainline wacom_i2c uses client->irq, not irq-gpio */
+		interrupt-parent = <&gpio4>;
+		interrupts = <22 IRQ_TYPE_LEVEL_LOW>;
+		/* mainline driver has no reset handling; patched in wacom_i2c.c */
+		reset-gpios = <&gpio4 23 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&wacom_rst &wacom_irq>;
+
+		/*
+		 * Same as mainline rk3399-m10-full.dts: raw grid is 15975 x 11982
+		 * (landscape) against a 1536 x 2048 portrait panel.  Helper order is
+		 * invert first, then swap -> screen X = 11981 - raw Y, Y = raw X.
+		 */
+		touchscreen-size-x = <15975>;
+		touchscreen-size-y = <11982>;
+		touchscreen-inverted-y;
+		touchscreen-swapped-x-y;
+	};
+};
+
+/* ------------------------------------------------------------------ */
+/* 3. Fuel gauge + accelerometer (i2c4)                               */
+/* ------------------------------------------------------------------ */
+
+&i2c4 {
+	/* sibling board's sensors are not populated on 1r1b-m10 */
+	lsm330_accel@1e { status = "disabled"; };
+	lsm330_gyro@6a  { status = "disabled"; };
+	sensor@0d       { status = "disabled"; };
+	sensor@10       { status = "disabled"; };
+
+	bq27x00@55 {
+		/* 5.10 bq27xxx driver: use an i2c_device_id name it knows */
+		compatible = "bq27500", "rockchip,bq27x00-battery";
+		reg = <0x55>;
+		status = "okay";
+	};
+
+	sensor@19 {
+		status = "okay";
+		compatible = "gs_lis3dh";
+		reg = <0x19>;
+		type = <SENSOR_TYPE_ACCEL>;
+		irq-gpio = <&gpio1 22 IRQ_TYPE_LEVEL_HIGH>;
+		irq_enable = <0>;
+		poll_delay_ms = <30>;
+		layout = <7>;
+		reprobe_en = <1>;
+	};
+};
+
+/* ------------------------------------------------------------------ */
+/* 4. Audio: RT5651 (i2c1), replacing ES8316                          */
+/* ------------------------------------------------------------------ */
+
+&i2c1 {
+	es8316@10 {
+		status = "disabled";
+	};
+
+	rt5651: rt5651@1a {
+		#sound-dai-cells = <0>;
+		compatible = "rockchip,rt5651";
+		reg = <0x1a>;
+		/* MCLK from I2S0 (SCLK_I2S_8CH_OUT) on GPIO4_A0. Without it the
+		 * codec has no master clock and stays silent. */
+		clocks = <&cru SCLK_I2S_8CH_OUT>;
+		clock-names = "mclk";
+		pinctrl-names = "default";
+		pinctrl-0 = <&i2s_8ch_mclk>;
+		hp_det_active = <0>;
+		realtek,jack-detect-source = <1>;
+		spk-con-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+};
+
+/ {
+	/delete-node/ es8316-sound;
+
+	rt5651-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,name = "rockchip,rt5651-codec";
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,widgets =
+			"Headphone", "Headphone Jack",
+			"Microphone", "Mic Jack";
+		/* Same mic wiring as the stock 4.4 DT (micbias1 + IN1P/IN2P/IN3P). */
+		simple-audio-card,routing =
+			"Headphone Jack", "HPOL",
+			"Headphone Jack", "HPOR",
+			"Mic Jack", "micbias1",
+			"IN1P", "Mic Jack",
+			"IN2P", "micbias1",
+			"IN3P", "micbias1";
+		simple-audio-card,cpu {
+			sound-dai = <&i2s0>;
+		};
+		simple-audio-card,codec {
+			sound-dai = <&rt5651>;
+		};
+	};
+};
+
+/* ------------------------------------------------------------------ */
+/* 5. Security chip CCM3310S (spi1 cs0)                               */
+/* ------------------------------------------------------------------ */
+
+&spi1 {
+	status = "okay";
+	max-freq = <50000000>;
+
+	ccm3310: crypto@0 {
+		compatible = "ccore,ccm3310s-t";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+		spi-cpha;
+		spi-cpol;
+		/* GINT1 READY/BUSY (active low), GINT0 WAKE */
+		ready-gpios = <&gpio1 13 GPIO_ACTIVE_LOW>;
+		wake-gpios = <&gpio1 20 GPIO_ACTIVE_HIGH>;
+		/* not needed for normal Android; enable if the security
+		 * chip is used */
+		status = "disabled";
+	};
+};
+
+/* ------------------------------------------------------------------ */
+/* 6. WiFi / BT: the board is wired for an Ampak AP6354 (SDIO)        */
+/*    The factory 4.4 DTB had these nodes disabled because the module */
+/*    was not populated.  Keep them enabled so a soldered AP6354      */
+/*    module works without further DTS changes.                       */
+/* ------------------------------------------------------------------ */
+
+&sdio0 {
+	status = "okay";
+};
+
+/ {
+	wireless-wlan {
+		status = "disabled";
+	};
+	wireless-bluetooth {
+		status = "disabled";
+	};
+};
+
+/* ------------------------------------------------------------------ */
+/* 7. Pinmux for the E人E本 touch / headset pins                      */
+/* ------------------------------------------------------------------ */
+
+&pinctrl {
+	fts {
+		fts_int: fts-int {
+			rockchip,pins = <3 RK_PB5 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+		fts_rst: fts-rst {
+			rockchip,pins = <3 RK_PB4 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
+	wacom {
+		wacom_irq: wacom-irq {
+			rockchip,pins = <4 RK_PC6 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+		wacom_rst: wacom-rst {
+			rockchip,pins = <4 RK_PC7 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
+
+	panel {
+		panel_reset_gpio: panel-reset-gpio {
+			rockchip,pins = <3 RK_PB0 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+		panel_avdden_gpio: panel-avdden-gpio {
+			rockchip,pins = <2 RK_PD3 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+		panel_aveeen_gpio: panel-aveeen-gpio {
+			rockchip,pins = <2 RK_PD4 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+};
+
+#include "rk3399-1r1b-m10-camera.dtsi"
+
+/* ------------------------------------------------------------------ */
+/* 7. GPS: UART3 @ 9600 8N1, power always-on GPIO4_D5 (stock 4.4).    */
+/* ------------------------------------------------------------------ */
+
+&uart3 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart3_xfer>;
+};
+
+&gpio4 {
+	gps_power {
+		gpio-hog;
+		gpios = <RK_PD5 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "gps-power";
+	};
+
+};
+
+
+/* ------------------------------------------------------------------ */
+/* 8. Notification / charging RGB LED (stock 4.4 gpio-leds).           */
+/*    The AIDL lights HAL (hardware/rockchip/light_aidl) drives        */
+/*    /sys/class/leds/led_{r,g,b}/brightness for the battery/charging  */
+/*    and notification lights.                                         */
+/* ------------------------------------------------------------------ */
+
+/ {
+	leds: gpio-leds {
+		compatible = "gpio-leds";
+		pinctrl-names = "default";
+		pinctrl-0 = <&led_r_gpio &led_g_gpio &led_b_gpio>;
+		status = "okay";
+
+		led_r: led@1 {
+			gpios = <&gpio2 RK_PA2 GPIO_ACTIVE_HIGH>;
+			label = "led_r";
+			retain-state-suspended;
+		};
+		led_g: led@2 {
+			gpios = <&gpio2 RK_PA3 GPIO_ACTIVE_HIGH>;
+			label = "led_g";
+			retain-state-suspended;
+		};
+		led_b: led@3 {
+			gpios = <&gpio2 RK_PA4 GPIO_ACTIVE_HIGH>;
+			label = "led_b";
+		};
+	};
+};
+
+&pinctrl {
+	leds {
+		led_r_gpio: led-r-gpio {
+			rockchip,pins = <2 RK_PA2 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+		led_g_gpio: led-g-gpio {
+			rockchip,pins = <2 RK_PA3 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+		led_b_gpio: led-b-gpio {
+			rockchip,pins = <2 RK_PA4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};

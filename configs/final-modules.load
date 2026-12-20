@@ -1,0 +1,14 @@
+rtk_btusb.ko
+mali_kbase.ko
+8822cs.ko
+aic8800_btlpm.ko
+aic8800_fdrv.ko
+aic8800_bsp.ko
+bcmdhd.ko
+8723cs.ko
+8188eu.ko
+8821cu.ko
+8822es.ko
+8852be.ko
+rtkm.ko
+rtk_btusb.ko

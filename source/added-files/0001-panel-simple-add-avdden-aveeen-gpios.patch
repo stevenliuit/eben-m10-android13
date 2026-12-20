@@ -1,0 +1,78 @@
+From: 1r1b-m10 board support
+Subject: [PATCH] drm/panel: panel-simple: add avdden/aveeen GPIOs for E人E本 panel
+
+The E人E本 RK3399-MID panel (simple-panel-dsi, 1536x2048) has two
+separate rail enables in addition to reset:
+
+    avdden-gpios = <&gpio2 27 GPIO_ACTIVE_HIGH>;
+    aveeen-gpios = <&gpio2 28 GPIO_ACTIVE_HIGH>;
+
+The stock 5.10 panel-simple driver ignores them, so the panel stays
+dark.  Add optional GPIO handling: assert avdden then aveeen before the
+reset sequence, de-assert in reverse order on unprepare.
+
+---
+ drivers/gpu/drm/panel/panel-simple.c | 34 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+--- a/drivers/gpu/drm/panel/panel-simple.c
++++ b/drivers/gpu/drm/panel/panel-simple.c
+@@ -152,6 +152,8 @@ struct panel_simple {
+ 	struct gpio_desc *enable_gpio;
+ 	struct gpio_desc *reset_gpio;
+ 	struct gpio_desc *hpd_gpio;
++	struct gpio_desc *avdden_gpio;
++	struct gpio_desc *aveeen_gpio;
+ 
+ 	struct drm_display_mode override_mode;
+ 
+@@ -505,6 +507,10 @@ static int panel_simple_unprepare(struct drm_panel *panel)
+ 
+ 	gpiod_direction_output(p->reset_gpio, 1);
+ 	gpiod_direction_output(p->enable_gpio, 0);
++	if (p->aveeen_gpio)
++		gpiod_direction_output(p->aveeen_gpio, 0);
++	if (p->avdden_gpio)
++		gpiod_direction_output(p->avdden_gpio, 0);
+ 
+ 	panel_simple_regulator_disable(p);
+ 
+@@ -558,6 +564,13 @@ static int panel_simple_prepare(struct drm_panel *panel)
+ 		return err;
+ 	}
+ 
++	if (p->avdden_gpio)
++		gpiod_direction_output(p->avdden_gpio, 1);
++	if (p->aveeen_gpio)
++		gpiod_direction_output(p->aveeen_gpio, 1);
++	if (p->avdden_gpio || p->aveeen_gpio)
++		msleep(20);
++
+ 	gpiod_direction_output(p->enable_gpio, 1);
+ 
+ 	delay = p->desc->delay.prepare;
+@@ -868,6 +881,22 @@ static int panel_simple_probe(struct device *dev, const struct panel_desc *desc)
+ 		return err;
+ 	}
+ 
++	panel->avdden_gpio = devm_gpiod_get_optional(dev, "avdden", GPIOD_ASIS);
++	if (IS_ERR(panel->avdden_gpio)) {
++		err = PTR_ERR(panel->avdden_gpio);
++		if (err != -EPROBE_DEFER)
++			dev_err(dev, "failed to get avdden GPIO: %d\n", err);
++		return err;
++	}
++
++	panel->aveeen_gpio = devm_gpiod_get_optional(dev, "aveeen", GPIOD_ASIS);
++	if (IS_ERR(panel->aveeen_gpio)) {
++		err = PTR_ERR(panel->aveeen_gpio);
++		if (err != -EPROBE_DEFER)
++			dev_err(dev, "failed to get aveeen GPIO: %d\n", err);
++		return err;
++	}
++
+ 	err = of_drm_get_panel_orientation(dev->of_node, &panel->orientation);
+ 	if (err) {
+ 		dev_err(dev, "%pOF: failed to get orientation %d\n", dev->of_node, err);
+-- 
+2.25.1

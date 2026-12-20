@@ -1,0 +1,200 @@
+/*
+ * 1r1b-m10 camera: rear Sony IMX258 (13MP, 4-lane MIPI) + front GC2375H.
+ *
+ * GPIOs from the original /etc/cam_board.xml:
+ *   PWEN  = RK30_PIN2_PB1 = gpio2 9,  active low  (shared)
+ *   RST   = RK30_PIN2_PB2 = gpio2 10, active high (IMX258) / low (GC2375)
+ *   PWDN  = RK30_PIN2_PA7 = gpio2 7,  active low  (IMX258)
+ *   PWDN  = RK30_PIN2_PB4 = gpio2 12, active high (GC2375)
+ *   I2C bus 1 (cam_board busnum=1) = &i2c1 (ff110000), 100 kHz
+ *
+ * IMX258 is placed at 0x10 (not 0x1a) so it does not clash with the
+ * RT5651 audio codec at 0x1a on the same bus.
+ */
+
+/ {
+	vcc_cam: vcc-cam {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_cam";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		/* PWEN, active low */
+		gpio = <&gpio2 9 GPIO_ACTIVE_LOW>;
+		regulator-boot-on;
+	};
+
+	/*
+	 * Rear camera flash LED: an I2C controlled LED driver IC on i2c4 @ 0x63
+	 * (the stock Android 7.1 camsys driver wrote 0x01 = 0x80 / 0x8b / 0x8f
+	 * for off / torch / flash).  The chip is gated by gpio2 6 (cam_board.xml
+	 * VCMGpioPwdn = RK30_PIN2_PA6); without it the IC does not answer.
+	 */
+	gpio_flash: gpio-flash {
+		compatible = "rockchip,gpio-flash";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+		rockchip,camera-module-index = <0>;
+		rockchip,camera-module-facing = "back";
+		pinctrl-names = "default";
+		pinctrl-0 = <&flash_gpios>;
+		/*
+		 * Power gate of the flash LED driver IC.  cam_board.xml calls this
+		 * line VCMGpioPwdn (RK30_PIN2_PA6); the chip only answers on i2c4
+		 * while it is high.
+		 */
+		flash-power-gpios = <&gpio2 6 GPIO_ACTIVE_HIGH>;
+		/*
+		 * Flash LED driver IC (AW36518 / SY7803 class) on i2c4 @ 0x63.
+		 * Register 0x01: 0x80 = off, 0x8b = torch, 0x8f = flash.
+		 */
+		rockchip,flash-i2c-bus = <4>;
+		rockchip,flash-i2c-addr = <0x63>;
+
+		gpio_flash_led0: led@0 {
+			reg = <0>;
+			led-max-microamp = <300000>;
+			flash-max-microamp = <1000000>;
+			flash-max-timeout-us = <500000>;
+		};
+	};
+};
+
+&pinctrl {
+	flash {
+		flash_gpios: flash-gpios {
+			rockchip,pins =
+				<2 RK_PA6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
+
+&i2c1 {
+	status = "okay";
+	clock-frequency = <100000>;
+
+	/* DW9714 VCM for the rear camera, I2C 0x0c */
+	dw9714: dw9714@0c {
+		compatible = "dongwoon,dw9714";
+		reg = <0x0c>;
+		rockchip,camera-module-index = <0>;
+		rockchip,camera-module-facing = "back";
+	};
+
+	imx258: imx258@10 {
+		compatible = "sony,imx258";
+		reg = <0x10>;
+		clocks = <&cru SCLK_CIF_OUT>;
+		clock-names = "xvclk";
+		avdd-supply = <&vcc_cam>;
+		dovdd-supply = <&vcc_cam>;
+		dvdd-supply = <&vcc_cam>;
+		reset-gpios = <&gpio2 10 GPIO_ACTIVE_HIGH>; 
+		pwdn-gpios = <&gpio2 7 GPIO_ACTIVE_LOW>;
+		rockchip,camera-module-index = <0>;
+		rockchip,camera-module-facing = "back";
+		rockchip,camera-module-name = "GEIR180089";
+		rockchip,camera-module-lens-name = "LG500627G";
+		lens-focus = <&dw9714>;
+		flash-leds = <&gpio_flash_led0>;
+		port {
+			imx258_out: endpoint {
+				remote-endpoint = <&mipi_in_ucam0>;
+				data-lanes = <1 2 3 4>;
+			};
+		};
+	};
+
+	/*
+	 * Front GC2375H.  It shares RST (gpio2 10) and PWEN with the rear
+	 * sensor, but has its own PWDN (gpio2 12).  Both drivers request the
+	 * shared RST as a non-exclusive GPIO; the inactive sensor is held in
+	 * power-down by its own PWDN, so the shared reset pulse only affects
+	 * the selected sensor.  The camera HAL selects the active sensor.
+	 */
+	gc2375h: gc2375h@37 {
+		status = "okay";
+		compatible = "galaxycore,gc2375h";
+		reg = <0x37>;
+		clocks = <&cru SCLK_CIF_OUT>;
+		clock-names = "xvclk";
+		avdd-supply = <&vcc_cam>;
+		dovdd-supply = <&vcc_cam>;
+		dvdd-supply = <&vcc_cam>;
+		/* logical level follows the physical line (see driver sequence) */
+		reset-gpios = <&gpio2 10 GPIO_ACTIVE_HIGH>;
+		pwdn-gpios = <&gpio2 12 GPIO_ACTIVE_HIGH>;
+		/* cif_clkout (gpio2-11) is owned by imx258 (rear); do not re-claim it
+		 * here or the front camera probe collides on the pinctrl and the rear
+		 * camera fails, leaving the camera HAL with zero devices. */
+		rockchip,camera-module-index = <1>;
+		rockchip,camera-module-facing = "front";
+		rockchip,camera-module-name = "hs752af-s20-v02";
+		rockchip,camera-module-lens-name = "tr213-h02";
+		port {
+			gc2375h_out: endpoint {
+				remote-endpoint = <&mipi_in_ucam1>;
+				data-lanes = <1>;
+			};
+		};
+	};
+};
+
+&mipi_dphy_rx0 {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			mipi_in_ucam0: endpoint@1 {
+				reg = <1>;
+				remote-endpoint = <&imx258_out>;
+				data-lanes = <1 2 3 4>;
+			};
+
+			mipi_in_ucam1: endpoint@2 {
+				reg = <2>;
+				remote-endpoint = <&gc2375h_out>;
+				data-lanes = <1>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			dphy_rx0_out: endpoint@0 {
+				reg = <0>;
+				remote-endpoint = <&isp0_mipi_in>;
+			};
+		};
+	};
+};
+
+&rkisp1_0 {
+	status = "okay";
+	rockchip,grf = <&grf>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&cif_clkout>;
+
+	port {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		isp0_mipi_in: endpoint@0 {
+			reg = <0>;
+			remote-endpoint = <&dphy_rx0_out>;
+		};
+	};
+};
+
+&isp0_mmu {
+	status = "okay";
+};

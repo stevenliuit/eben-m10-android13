@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0
+#
+# Kbuild configuration for CCM3310S-T SPI Crypto Driver
+#
+
+config CRYPTO_DEV_CCM3310
+	tristate "Support for CCore CCM3310S-T security chip (SM4/SM3/SM2)"
+	depends on SPI && CRYPTO
+	select CRYPTO_SKCIPHER
+	select CRYPTO_HASH
+	select CRYPTO_AKCIPHER
+	help
+	  Enables support for the CCore CCM3310S-T security chip
+	  connected via SPI. This driver provides hardware
+	  acceleration for Chinese national standard cryptographic
+	  algorithms:
+	  - SM4 symmetric encryption (ECB, CBC modes)
+	  - SM3 hash algorithm (256-bit digest)
+	  - SM2 elliptic curve cryptography (sign/verify, encrypt/decrypt)
+
+	  The CCM3310S-T is a 32-bit RISC-based security chip
+	  with 256KB EFlash and 32KB SRAM, running at 60MHz.
+
+	  To compile this driver, choose M (module) or Y (built-in).
