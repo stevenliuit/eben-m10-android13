@@ -1,5 +1,20 @@
 # 变更记录（Changelog）
 
+## 未发布：2026-12-21 UI 卡顿 / 性能排查交接（给下一个 AI）
+
+> **最新发布版仍是下方 2026-12-20 21:28 整包（MD5 `9dba9540174406d94f1f8f9460a5e088`）**；本段不是发布版本，只是 12-21 的排查进展与未完成事项。
+
+- 用户已刷入服务器 **2026-12-21 09:04 开发包**（`/home/steven/update_final_1r1b-m10.img`，MD5 `4b6e33f57a063b92fea26faea1af4a9e`，大小 1,773,003,224 字节；boot `5ecc2585...`、super `60eefd50...`，recovery/resource/uboot 同发布版），并反馈 UI 卡顿、App 切换不流畅。
+- 12-21 09:04 相对 12-20 21:28 发布版的差异仅两处（见 `patches/04-post-release-20261221_0904.patch`）：
+  - `wifi_hotplug.sh` 3849 字节 MD5 `37f02870b59c8e2d9aedd826d97e9cac`：减少 `settings get`/`cmd wifi status` 的 JVM 探测频率（健康 10s / 重试 3s），降 CPU/IO 负载；
+  - `wifi_hotplug.te`：增加 sysfs/toolbox/shell 的 `dontaudit`，避免 permissive 下每秒轮询刷审计日志。
+- 已改 3 处 HWC/RGA 源码（`patches/03-perf-hwc-rga.patch`，未进任何整包）：
+  - `drmcrtc.cpp`：`ALPHA_SCALE` 不存在时回退读 `FEATURE` 位图（bit0=ALPHA_SCALE），实机确认旧 `alpha scale is not support,go to GPU GLES` 回退消失；
+  - `RockchipRga.cpp`：最多等 3s `/dev/rga` 后初始化；`RkRgaInit()` 成功条件改 `IM_STATUS_SUCCESS || IM_STATUS_NOERROR`，实机确认 `HWC: isSupportRkRga=1`、`/dev/rga` fd 打开、`rga_api version 1.9.3_[2]`；
+  - `hwcomposer.cpp` + `drmdisplaycompositor.cpp`：允许非 YUV 旋转层走 RGA 预旋转并在合成线程 flush；已编入 `hwc_new4.so`（MD5 `d68423b62ad3704474fc1b60bed194dd`，537,808 字节），与修复后的 `librga.so`（MD5 `46b6e7879a0d3432374ee7eac1a5b917`，196,744 字节）仅做过临时 bind-mount 验证；当前首页可设备合成，但旋转普通层场景未复现，RGA 路径未端到端验证。
+- **核心发现（尚未解决）**：在 12-21 的临时验证环境中，设备合成（`vendor.hwc.compose_policy=6`）下 Launcher 滑动 Janky 24.4%～30.3%、50th 38～42ms、约 50fps；强制 GPU 合成（`vendor.hwc.compose_policy=0`）仅约 1.0%、50th 21ms、约 60fps。Settings 两种模式都流畅（0.74% vs 0.38%）。说明当前设备合成路径拖慢了 SF/HWC 消费/回收 app buffer（framestats：dequeue 14.10ms vs 9.45ms，IntendedVsync→FrameCompleted 55.26ms vs 39.77ms），根因待查（HWC 队列深度 1、CommitFrame 等各层 acquire fence、release fence 时序、VOP 多平面、HWC2On1 适配开销等）。
+- 结论：**卡顿未修完，不能宣称已修复**；下一步排查建议、原始数据与脚本见 `docs/11-性能卡顿排查交接.md`、`analysis/2026-12-21-perf/`、`docs/HANDOVER-1r1b-m10-Android13.md` 第 0.6 节。最终手感需用户刷入修复后的完整固件确认。
+
 ## 最终完整版：2026-12-20（2026年 12月 20日 星期日 21:28:02 CST 全量构建）
 
 ### 本版新增/修复

@@ -11,8 +11,10 @@ E人E本 M10 平板（板型 `1r1b-m10` / 产品 `rk3399_t`，Rockchip RK3399，
 - 支持网卡清单、当前功能/验收状态、已知限制、构建与刷机指南、测试记录；
 - 最终固件的路径、大小、MD5/分区 MD5 与关键模块校验值。
 
-> **最终完整版固件（2026-12-20 21:28 全量构建）**（不放入 Git，体积约 1.7GB）：
-> `/home/steven/update_final_1r1b-m10.img`
+> **2026-12-21 交接提示（先读）**：用户已刷入服务器上的 12-21 09:04 开发整包（MD5 `4b6e33f57a063b92fea26faea1af4a9e`，相对 12-20 发布版仅改 `wifi_hotplug.sh`/`wifi_hotplug.te`，见 `patches/04-post-release-20261221_0904.patch`）并反馈 **UI 卡顿 / App 切换不流畅**。卡顿**尚未修完**：已改 HWC/RGA 3 处源码并编译验证（`patches/03-perf-hwc-rga.patch`），但实测当前“设备合成”比“强制 GPU 合成”更卡（Launcher 滑动 24~30% jank/约 50fps vs 约 1%/60fps），设备合成路径为何更慢尚未定位。**没有包含性能修复的新整包发布**。详细问题、数据、脚本与下一步见 [`docs/11-性能卡顿排查交接.md`](docs/11-性能卡顿排查交接.md) 及 [`docs/HANDOVER-1r1b-m10-Android13.md`](docs/HANDOVER-1r1b-m10-Android13.md) 第 0.6 节。
+
+> **最终完整版固件（2026-12-20 21:28 全量构建，GitHub/资料包最新发布版）**（不放入 Git，体积约 1.7GB）：
+> `/home/steven/update_final_1r1b-m10.img`（**注意：服务器该路径现已被 12-21 09:04 开发包覆盖，MD5 已变为 `4b6e33f5...`；12-20 发布版整包文件已被覆盖，资料备份包 `eben-m10-android13_release_20261220_2128.tar.gz` 仅约 10MB 不含 1.7GB 固件；如需 12-20 发布版需按发布文档/源码重打**）
 > 大小：`1773003224` 字节；**MD5：`9dba9540174406d94f1f8f9460a5e088`**
 > 源文件：`rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-212802.img`；构建日志：`build/build_final.log.gz`
 > 详见 [`docs/08-版本与固件校验.md`](docs/08-版本与固件校验.md) 与 [`firmware/MD5SUMS.txt`](firmware/MD5SUMS.txt)。
@@ -35,12 +37,17 @@ eben-m10-android13/
 │   ├── 08-版本与固件校验.md          最终固件/分区/模块校验值与构建日志
 │   ├── 09-测试与验证记录.md          实机验证记录与热插拔实测日志
 │   ├── 10-硬件配置清单.md            完整硬件规格：CPU/GPU/内存/屏幕/外设接口清单
-│   └── HANDOVER-1r1b-m10-Android13.md 完整历史交接与排障记录（附录）
+│   ├── 11-性能卡顿排查交接.md        2026-12-21 UI 卡顿排查进展、A/B 数据、未解根因与下一步
+│   └── HANDOVER-1r1b-m10-Android13.md 完整历史交接与排障记录（附录，脱敏版）
+├── analysis/
+│   └── 2026-12-21-perf/              12-21 性能 A/B 原始 framestats/gfxinfo、脚本、解析器
 ├── patches/
-│   ├── 00-android13.patch            相对基线 SDK 的 Android 部分 tracked 修改
-│   ├── 01-kernel-5.10.patch          内核 5.10 tracked 修改
-│   ├── 02-uboot.patch                U-Boot tracked 修改（不含二进制 BMP）
-│   ├── 00-diffstat-all.txt           全部 tracked 文件差异统计
+│   ├── 00-android13.patch            相对基线 SDK 的 Android 部分 tracked 修改（12-20 发布版）
+│   ├── 01-kernel-5.10.patch          内核 5.10 tracked 修改（12-20 发布版）
+│   ├── 02-uboot.patch                U-Boot tracked 修改（不含二进制 BMP，12-20 发布版）
+│   ├── 03-perf-hwc-rga.patch         12-21 HWC/RGA 性能相关源码修改（未入整包）
+│   ├── 04-post-release-20261221_0904.patch 12-21 09:04 开发包相对 12-20 发布版的 wifi_hotplug 改动
+│   ├── 00-diffstat-all.txt           全部 tracked 文件差异统计（12-20 发布版）
 │   └── 00-git-base.txt               基线 commit 信息
 ├── configs/                          关键配置的完整最终版本（内核/U-Boot/Android/init/props）
 ├── dts/
@@ -94,7 +101,7 @@ eben-m10-android13/
 - **闪光灯/手电筒**：I2C4 `0x63` LED 驱动 IC + `gpio2_6` 使能脚；下拉快捷手电筒可用，用户确认物理灯亮；相机内闪光拍照待最终肉眼确认。
 - **电池/充电/指示灯**：RK818 充电/电量；满电 dsoc=100（不再卡 81%）；USB SDP 850mA；充电 RGB 灯且拔线即灭；手动/自动电池校准逻辑。
 - **USB**：micro-USB ADB 息屏不掉线；开机状态下 micro-USB 物理拔插后自动重新枚举并恢复 adb（`&u2phy0_otg { rockchip,dis-u2-susphy; }` 禁止 OTG idle 挂起 PHY；临时 `usb_hotplug` 已删除）；USB-A host0 按原厂 7.1 供电，拔掉 TTL 线后 U 盘/鼠标正常（用户确认）。
-- **系统**：默认简体中文 + Asia/Shanghai 时区；长按电源菜单；振动 HAL；CPU/GPU 下限优化（60Hz 面板上限，流畅度仍受 GPU 限制）。
+- **系统**：默认简体中文 + Asia/Shanghai 时区；长按电源菜单；振动 HAL；CPU/GPU 下限优化（GPU 800MHz / A72 policy4 1008MHz）。**UI 卡顿 / App 切换流畅度问题排查中**：设备合成 vs GPU 合成 A/B 数据与未解根因见 `docs/11-性能卡顿排查交接.md`。
 - **无线**：RTL8188EU 2.4G WiFi、RTL8821CU WiFi+蓝牙、USB 网卡热插拔/换卡自动恢复。
 
 ### 已知限制/使用注意（摘要）
@@ -107,12 +114,13 @@ eben-m10-android13/
 ## 4. 构建与刷机快速入口
 
 - 完整构建：`bash /home/steven/build_full_firmware.sh`（源码见 `build/build_full_firmware.sh`，说明见 `docs/07-构建与刷机指南.md`）。
-- 刷机：RKDevTool 选择整包 `/home/steven/update_final_1r1b-m10.img`；或按分区刷 `uboot/trust/boot/recovery/resource/super`。
+- 刷机：RKDevTool 选择整包（12-20 发布版校验 MD5 `9dba9540174406d94f1f8f9460a5e088`；服务器 `/home/steven/update_final_1r1b-m10.img` 现为 12-21 09:04 开发包，校验 MD5 `4b6e33f57a063b92fea26faea1af4a9e`）；或按分区刷 `uboot/trust/boot/recovery/resource/super`。
+- 性能/卡顿交接：`docs/11-性能卡顿排查交接.md`、`patches/03-perf-hwc-rga.patch`、`analysis/2026-12-21-perf/`。
 - 进入模式：关机后音量+ + USB → Loader；音量- + 开机 → Recovery；音量+ + 电源（Maskrom）救砖。
 - 分区 MD5、模块 MD5 与构建日志见 `docs/08-版本与固件校验.md`；模块校验文件 `firmware/MD5SUMS.txt`。
 
 ## 5. 基线/范围
 
-- 源码基线：`/home/steven/rk-board-dev/android13/rk-android13`，commit `b8d42fdab70644c629f2b4710d3cb27f49cf3d98`（master）。
+- 源码基线：`/home/steven/rk-board-dev/android13/rk-android13`，commit `b8d42fdab70644c629f2b4710d3cb27f49cf3d98`（master）。当前工作区另有未入发布版的 HWC/RGA 性能改动（`patches/03-perf-hwc-rga.patch`）与 12-21 09:04 的 `wifi_hotplug` 改动（`patches/04-post-release-20261221_0904.patch`）。
 - 产品范围：`rk3399_t`（`1r1b-m10`）；共享路径改动通过产品开关/属性/默认关闭参数隔离，未启用 `cm01-rk3399` 的新增功能（`BOARD_RTK_BTUSB`、`btusb.ignore_realtek=1`、`BOARD_PWM_BL_QUIESCENT`、`ro.product.wifi.default` 等）。详细信息见 `docs/02-修改总览.md` 第 7 节。
 - 原厂 Android 7.1.2 参考机仅用于只读对照，未修改/未推送任何内容。

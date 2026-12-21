@@ -1,0 +1,129 @@
+diff --git a/hardware/rockchip/hwcomposer/drmhwc/drmcrtc.cpp b/hardware/rockchip/hwcomposer/drmhwc/drmcrtc.cpp
+index e2a3550134..d8ccc546ac 100755
+--- a/hardware/rockchip/hwcomposer/drmhwc/drmcrtc.cpp
++++ b/hardware/rockchip/hwcomposer/drmhwc/drmcrtc.cpp
+@@ -114,12 +114,24 @@ int DrmCrtc::Init() {
+   can_alpha_scale_ = true;
+   ret = drm_->GetCrtcProperty(*this, "ALPHA_SCALE", &alpha_scale_property_);
+   if (ret) {
+-    ALOGE("Failed to get alpha_scale_property property");
+-  }
+-  alpha_scale_property_.value(&alpha_scale);
+-  if(alpha_scale == 0)
+-  {
+-    can_alpha_scale_ = false;
++    /* Newer rockchip drm exposes a single "FEATURE" bitmask CRTC property
++     * instead of the legacy boolean "ALPHA_SCALE" one (bit 0 is
++     * ROCKCHIP_DRM_CRTC_FEATURE_ALPHA_SCALE). DrmProperty::value() needs the
++     * feature name for bitmask properties, otherwise it returns -EINVAL.
++     * Without this fallback the HWC believes the VOP cannot do alpha+scale
++     * and always falls back to GPU composition (e.g. the scaled launcher
++     * wallpaper), which is very slow on a 1536x2048 panel. */
++    alpha_scale = 0;
++    feature_property_.set_feature("ALPHA_SCALE");
++    if (feature_property_.value(&alpha_scale) != 0 || alpha_scale == 0) {
++      ALOGE("Failed to get alpha_scale feature property");
++      can_alpha_scale_ = false;
++    }
++  } else {
++    alpha_scale_property_.value(&alpha_scale);
++    if (alpha_scale == 0) {
++      can_alpha_scale_ = false;
++    }
+   }
+ 
+   return 0;
+diff --git a/hardware/rockchip/hwcomposer/drmhwc/drmdisplaycompositor.cpp b/hardware/rockchip/hwcomposer/drmhwc/drmdisplaycompositor.cpp
+index b09377bfbc..7764af26e1 100755
+--- a/hardware/rockchip/hwcomposer/drmhwc/drmdisplaycompositor.cpp
++++ b/hardware/rockchip/hwcomposer/drmhwc/drmdisplaycompositor.cpp
+@@ -1000,7 +1000,7 @@ int DrmDisplayCompositor::PrepareFrame(DrmDisplayComposition *display_comp) {
+         {
+             DrmHwcLayer &layer = layers[source_layers.front()];
+ 
+-            if((layer.is_yuv && layer.transform!=DrmHwcTransform::kRotate0))
++            if(layer.transform != DrmHwcTransform::kRotate0)
+             {
+                 RockchipRga& rkRga(RockchipRga::get());
+                 ret = rkRga.RkRgaFlush();
+diff --git a/hardware/rockchip/hwcomposer/drmhwc/hwcomposer.cpp b/hardware/rockchip/hwcomposer/drmhwc/hwcomposer.cpp
+old mode 100755
+new mode 100644
+index aa0af3d7f0..b09f78bcf5
+--- a/hardware/rockchip/hwcomposer/drmhwc/hwcomposer.cpp
++++ b/hardware/rockchip/hwcomposer/drmhwc/hwcomposer.cpp
+@@ -1506,6 +1506,11 @@ static bool hwc_skip_layer(const std::pair<int, int> &indices, int i) {
+ 
+ static bool is_use_gles_comp(struct hwc_context_t *ctx, DrmConnector *connector, hwc_display_contents_1_t *display_content, int display_id)
+ {
++    static bool s_rga_logged = false;
++    if (!s_rga_logged) {
++        s_rga_logged = true;
++        ALOGE("HWC: isSupportRkRga=%d (display %d)", (int)ctx->drm.isSupportRkRga(), display_id);
++    }
+     int num_layers = display_content->numHwLayers;
+     hwc_drm_display_t *hd = &ctx->displays[display_id];
+     DrmCrtc *crtc = NULL;
+@@ -1954,7 +1959,9 @@ static bool is_use_gles_comp(struct hwc_context_t *ctx, DrmConnector *connector,
+ #endif
+         }
+     }
+-    if(hd->transform_nv12 > 1 || hd->transform_normal > 0)
++    // Normal rotated layers (e.g. a landscape wallpaper on a portrait panel)
++    // are pre-rotated by RGA when available; only fall back when RGA is absent.
++    if(hd->transform_nv12 > 1 || (hd->transform_normal > 0 && !ctx->drm.isSupportRkRga()))
+     {
+         ALOGD_IF(log_level(DBG_DEBUG), "too many rotate layers,go to GPU GLES at line=%d", __LINE__);
+         return true;
+@@ -3128,7 +3135,7 @@ static int hwc_prepare(hwc_composer_device_1_t *dev, size_t num_displays,
+         for (size_t j = 0; j < layer_content.layers.size(); j++) {
+             DrmHwcLayer& layer = layer_content.layers[j];
+ 
+-            if((layer.is_yuv && layer.transform!=DrmHwcTransform::kRotate0))
++            if(layer.transform != DrmHwcTransform::kRotate0)
+             {
+                 ret = ApplyPreRotate(hd,layer);
+                 if (ret)
+diff --git a/hardware/rockchip/librga/core/RockchipRga.cpp b/hardware/rockchip/librga/core/RockchipRga.cpp
+index 8a30b0eb1b..5c037e4241 100644
+--- a/hardware/rockchip/librga/core/RockchipRga.cpp
++++ b/hardware/rockchip/librga/core/RockchipRga.cpp
+@@ -23,6 +23,7 @@
+ #endif
+ 
+ #include <stdint.h>
++#include <unistd.h>
+ #include <sys/types.h>
+ #include <sys/ioctl.h>
+ #include <math.h>
+@@ -102,6 +103,16 @@ RGA_SINGLETON_STATIC_INSTANCE(RockchipRga)
+         mLogOnce(0),
+         mLogAlways(0),
+         mContext(NULL) {
++        /* The rockchip rga driver can be probed later than the graphics HAL
++         * (e.g. hwcomposer starts at ~3.7s while /dev/rga shows up at ~4.8s).
++         * A single failed open() would keep mSupportRga=false for the whole
++         * uptime, which makes the HWC fall back to GPU (client) composition
++         * for every frame. Wait briefly for the node before giving up. */
++        for (int i = 0; i < 60; i++) {
++            if (access("/dev/rga", F_OK) == 0)
++                break;
++            usleep(50 * 1000);
++        }
+         RkRgaInit();
+ 
+ #ifdef ANDROID
+@@ -121,7 +132,12 @@ RGA_SINGLETON_STATIC_INSTANCE(RockchipRga)
+             return 0;
+ 
+         ret = RgaInit(&mContext);
+-        if(ret == 0)
++        /* RgaInit() returns an IM_STATUS code (IM_STATUS_SUCCESS == 1 when
++         * the RGA device opened and the driver version is compatible) or a
++         * negative errno. The old "ret == 0" success test therefore marked
++         * RGA as unavailable on every boot, which made the HWC fall back to
++         * GPU (client) composition for any transformed/scaled layer. */
++        if (ret == IM_STATUS_SUCCESS || ret == IM_STATUS_NOERROR)
+             mSupportRga = true;
+         else
+             mSupportRga = false;

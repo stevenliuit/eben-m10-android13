@@ -1,11 +1,16 @@
-> 说明：本文为完整开发/排障交接记录（附录）。发布到 GitHub 的版本已对构建服务器地址/口令/hostkey 脱敏；最新准出信息以 `README.md` 与 `docs/01~09` 为准。
+> 说明：本文为完整开发/排障交接记录（附录）。发布到 GitHub 的版本已对构建服务器地址/口令/hostkey 脱敏；最新准出信息以 `README.md` 与 `docs/01~11` 为准。
 
 # E人E本 M10 (1r1b-m10) Android 13 / RK3399 5.10 移植交接文档
 
 > 给接手修复的 AI / 工程师。内容包含：环境与构建方法、已修复项（怎么改的）、
 > 排查过程与结论、**尚未修复的问题 + 排查思路和经验**、参考材料。
 >
-> **最新状态（2026-12-20 21:28，权威总览见下方「0. 交付状态总览」，接手先读第 0 节）**：
+> **最新状态（2026-12-21 13:40，优先读 0.6 节与 `docs/11-性能卡顿排查交接.md`）**：
+> 用户已刷入 **2026-12-21 09:04 开发整包**（服务器 `/home/steven/update_final_1r1b-m10.img` 现已是这一版，MD5 `4b6e33f57a063b92fea26faea1af4a9e`，1,773,003,224 字节；相对 12-20 21:28 仅 `wifi_hotplug.sh`/`wifi_hotplug.te` 小改，见 `patches/04-post-release-20261221_0904.patch`）并反馈 **UI 卡顿 / App 切换不流畅**。
+> **UI 卡顿尚未修完，尚无包含性能修复的新整包**：HWC/RGA 源码已改 3 处并编译（`patches/03-perf-hwc-rga.patch`；`librga.so` MD5 `46b6e7879a0d3432374ee7eac1a5b917` 196,744 字节、`hwcomposer.rk30board.so` MD5 `d68423b62ad3704474fc1b60bed194dd` 537,808 字节，仅做过临时 bind-mount 验证）；**实测设备合成（`vendor.hwc.compose_policy=6`）Launcher 滑动 24.4%~30.3% jank / 约 50fps，反而比强制 GPU 合成（`policy=0`，约 1.0% jank / 约 60fps）更卡**，设备合成路径为何更慢尚未定位——这是下一个 AI 的首要任务（详见 0.6 节与 `docs/11-性能卡顿排查交接.md`）。
+> 注意：**12-20 21:28 发布版整包已被 12-21 09:04 覆盖**，`/home/steven/eben-m10-android13_release_20261220_2128.tar.gz` 只是资料包（约 10MB，不含 1.7GB 固件）；如需回退/对照 12-20 发布版需按 12-20 发布文档与源码重打。以下 12-20 21:28 状态为 GitHub/资料包最新发布版的验收记录。
+>
+> **发布状态（2026-12-20 21:28，权威总览见下方「0. 交付状态总览」，接手先读第 0 节）**：
 > 最新完整固件 **`/home/steven/update_final_1r1b-m10.img`**
 > （MD5 `9dba9540174406d94f1f8f9460a5e088`，1,773,003,224 字节；
 > 源 `rockdev/Image-rk3399_t/update-1r1b-m10-android13-lcd-20261220-212802.img`）。
@@ -17,10 +22,10 @@
 
 ---
 
-## 0. 交付状态总览（2026-12-20 21:28 更新；接手 AI 先读这一节）
+## 0. 交付状态总览（2026-12-20 21:28 发布基线；2026-12-21 最新进展见 0.6；接手 AI 先读这一节）
 
-> 本节是截至 2026-12-20 的最新状态汇总，**以此为准**。第 3–7 节是历史修复记录，
-> 其中部分“未修/未验证”的描述已被第 8 节或本节更新（旧标题处已加注说明）。
+> 0.1–0.5 是 **2026-12-20 21:28 发布版**（GitHub/资料包最新发布版）的状态汇总；**2026-12-21 用户已刷入 09:04 开发包，性能修复与 UI 卡顿排查的最新状态见 0.6，优先阅读 0.6 与 `docs/11-性能卡顿排查交接.md`。**
+> 第 3–7 节是历史修复记录，其中部分“未修/未验证”的描述已被第 8 节或本节更新（旧标题处已加注说明）。
 
 ### 0.1 最新交付固件（服务器）
 - 路径：`/home/steven/update_final_1r1b-m10.img`
@@ -37,6 +42,8 @@
 - 全量构建脚本：`/home/steven/build_full_firmware.sh`（已含 `rtl8821cu`、`rtl8188eu`、`rtk_btusb` 模块构建步骤）。
 - 产品范围：改动仅针对 `rk3399_t`（`1r1b-m10`）；共享文件改动均通过产品开关/属性/默认关闭参数隔离，`cm01-rk3399` 不启用 `BOARD_RTK_BTUSB`/`btusb.ignore_realtek=1`/`BOARD_PWM_BL_QUIESCENT`/`ro.product.wifi.default` 等；`wifi_hotplug` 脚本与服务已迁入 `rk3399_t` 专属路径/guard，新增 SELinux 类型仅针对该脚本文件。
 
+> **注意（2026-12-21）**：服务器 `/home/steven/update_final_1r1b-m10.img` 已被 12-21 09:04 开发包覆盖（MD5 `4b6e33f57a063b92fea26faea1af4a9e`），不再对应本节 12-20 发布版校验值；GitHub/资料包 `firmware/` 与 `source/` 仍对应 12-20 21:28 发布版。12-21 进展与最新产物见 0.6。
+
 ### 0.2 设备当前状态（2026-12-20 21:28 后实测）
 - adb serial：`2f57e3e5f9d2e06`（每次操作前先 `adb devices` 确认；重启后需 `adb root`）。
 - **当前是 overlay 测试环境，尚未刷入 21:28 最终整包**：`/system`、`/vendor`、`/product`、`/system_ext`、`/vendor_dlkm`、`/odm` 等由 `/mnt/scratch/overlay/*/upper` overlay 挂载（测试时用于注入 `wifi_hotplug.sh`、`init.rk3399.rc` 等）；reboot 即恢复原分区内容，最终状态需以整包刷入后为准。
@@ -44,6 +51,8 @@
 - **USB 物理拔插实测**：首次实测 + 连续 2 次复测（`/data/local/tmp/usb_replug.log`）均 `extcon USB 1→0` → `dwc3 device disconnect` / `udc=not attached`，插回后 `dwc3 device reset` → `USB_STATE=CONNECTED/CONFIGURED`，adb 自动恢复；无重启、无 `usb_hotplug` 服务。
 - **`wifi_hotplug` 当前运行态**：overlay 中 init service 临时改为 `seclabel u:r:autosync:s0`（用于确认启动机制），`init.svc.wifi_hotplug=running`，进程 PID 约 1265；源码/最终整包中为 `seclabel u:r:wifi_hotplug:s0`。当前设备加载的 `/sys/fs/selinux/policy` 是 overlay 挂载前加载的旧策略，不含 `wifi_hotplug` 类型，因此最终 SELinux 标签需刷入 21:28 整包（清掉 scratch/overlay）后验证；最终 vendor CIL 已静态确认含 `(type wifi_hotplug)`、`(typepermissive wifi_hotplug)`、`(typetransition init_33_0 wifi_hotplug_exec process wifi_hotplug)`。
 - 当前/此前已测功能：RTL8821CU WiFi+蓝牙、RTL8188EU 2.4G WiFi、网卡热插拔/换卡（8.32~8.37）；相机 App/拍照、手电筒/闪光灯、充电灯、Recovery 无白线、USB 大口拔掉 TTL 后正常（8.24/8.29/8.31）；电池满电 `capacity=100/Full`。
+
+> **状态更新（2026-12-21）**：用户随后已刷入 12-21 09:04 整包（清除了 overlay；`mSafeMode=false`，无测试 overlay，`/vendor` 内 HWC/librga/wifi_hotplug 校验与 09:04 包一致）；设备当前还临时 bind-mount 了新的 librga/HWC 用于性能验证（重启即清除）。最新设备状态与 UI 卡顿排查见 0.6。
 
 ### 0.3 已修复且已验证（可视为完成）
 
@@ -96,7 +105,49 @@
 - **开机状态下 USB 拔插不识别**：根因为 OTG idle 时 PHY 被挂起无法检测重新插入；`&u2phy0_otg` 加 `rockchip,dis-u2-susphy;` 后实测拔插自动恢复，临时 `usb_hotplug` workaround 已删除（8.39）。
 - **`wifi_hotplug` 产品隔离与 SELinux**：脚本/服务迁到 `rk3399_t` 私有路径与 `init.rk3399.rc`，新增 `u:r:wifi_hotplug:s0` 专用 permissive 域及文件上下文（8.40）。
 
-### 0.6 未实测 / 已知限制
+### 0.6 2026-12-21 UI 卡顿 / 性能排查进展（未完成，先读；详细版见 `docs/11-性能卡顿排查交接.md`）
+
+**结论摘要**
+
+- 用户已刷入 12-21 09:04 开发整包并反馈 UI 卡顿、App 切换不流畅；**尚未修完，没有含性能修复的新整包，未重新刷机**。
+- 已定位并修改 3 处 HWC/RGA 源码（`patches/03-perf-hwc-rga.patch`，未入任何整包）：
+  1. `drmcrtc.cpp`：`ALPHA_SCALE` 属性不存在时回退读 `FEATURE` 位图（`feature_property_.set_feature("ALPHA_SCALE")`，bit0=ALPHA_SCALE），失败才 `can_alpha_scale_=false`。实机确认旧的每帧 `alpha scale is not support...go to GPU GLES at line=3021` 回退消失。
+  2. `RockchipRga.cpp`：构造时最多等 60×50ms `/dev/rga`；`RkRgaInit()` 成功判断由 `ret == 0` 改为 `ret == IM_STATUS_SUCCESS || ret == IM_STATUS_NOERROR`。实机确认 `rga_api version 1.9.3_[2]`、`HWC: isSupportRkRga=1 (display 1)`，composer `/proc/PID/fd` 有 `-> /dev/rga`。
+  3. `hwcomposer.cpp` / `drmdisplaycompositor.cpp`：`is_use_gles_comp()` 中 `transform_normal > 0 && !isSupportRkRga()` 才回退；`hwc_prepare` 对所有 `transform != kRotate0` 的层 `ApplyPreRotate`；`PrepareFrame` 的 `RkRgaFlush()` 条件放宽到任意旋转层。已编入 `hwc_new4.so`（`d68423b62ad3704474fc1b60bed194dd`，537,808 字节）；首页可设备合成（`usesDeviceComposition=true`）。**但当前 `rotation=1`/临时 `rotation=0` 层表 Transform 全为 0，Wallpaper 不再 ROT_90，RGA 旋转路径日志计数为 0，旋转普通层场景未复现，未端到端验证。** 另外 `is_use_gles_comp` 开头的一次性 `ALOGE("HWC: isSupportRkRga=...")` 是调试日志，发布前应移除/降级。
+- 当前构建产物（服务器 `out/target/product/rk3399_t/vendor/`，未打包）：`lib64/librga.so` `46b6e7879a0d3432374ee7eac1a5b917`（196,744 字节，注意用 `m -j16 librga.vendor` 才会更新 vendor 产物）；`lib64/hw/hwcomposer.rk30board.so` `d68423b62ad3704474fc1b60bed194dd`（537,808 字节）。备份在 `/home/steven/backup_perf/`（`hwcomposer.cpp.pre_rot.bak`、`drmdisplaycompositor.cpp.pre_rot.bak`、原始 `drmcrtc.cpp`/`RockchipRga.cpp` 副本）。
+
+**重大新发现（未解核心）**：在临时 bind-mount 新 HWC/librga 的设备上，交替 3 轮 launcher 滑动基准（`vendor.hwc.log=0`、`user_rotation=1`、4×1500ms swipe、`dumpsys gfxinfo com.android.launcher3`，脚本 `analysis/2026-12-21-perf/bench_ab_final.sh`）：
+
+| 轮次 | policy / 合成模式 | 总帧数 | Janky | 50th | 90th | Slow UI | Slow issue draw | 50th GPU |
+|---|---|---|---|---|---|---|---|---|
+| A1 | 6 / `usesDeviceComposition=true` | 297 | 90（30.30%） | 42ms | 65ms | 56 | 88 | 14ms |
+| B1 | 0 / `usesClientComposition=true` | 385 | 4（1.04%） | 21ms | 23ms | 0 | 4 | 6ms |
+| A2 | 6 / 设备合成 | 312 | 76（24.36%） | 40ms | 57ms | 60 | 76 | 13ms |
+| B2 | 0 / GPU 合成 | 387 | 4（1.03%） | 21ms | 23ms | 0 | 4 | 6ms |
+| A3 | 6 / 设备合成 | 309 | 82（26.54%） | 38ms | 61ms | 50 | 82 | 13ms |
+| B3 | 0 / GPU 合成 | 390 | 4（1.03%） | 21ms | 24ms | 0 | 4 | 6ms |
+
+- 更早 1800ms 长滑同样：policy=6 Janky 28.21%/50th 44ms，policy=0 Janky 1.52%/50th 22ms；Settings 列表中两种模式都流畅（设备 0.74%/11ms，GPU 0.38%/14ms）。
+- 单次 2×1200ms 手势 framestats（原始文件在 `analysis/2026-12-21-perf/framestats_*.txt`，解析脚本 `analyze_fs.py`）：设备合成 50.1fps、错过 deadline 22/120、Vsync→HandleInput 10.77ms、DequeueBufferDuration 14.10ms、IssueDC→Swap 16.59ms、Swap→FrameCompleted 11.67ms、IntendedVsync→FrameCompleted 55.26ms；GPU 合成 59.9fps、1/120、5.98ms、9.45ms、12.51ms、5.91ms、39.77ms。两种模式下 App UI 线程工作都仅约 1～2ms；`FrameCompleted`/`GpuCompleted` 来自 SurfaceControl acquire stats（SF 锁存/消费时刻），所以差异是**设备合成模式下 SF/HWC 消费应用 buffer 更慢、BufferQueue 反压更重**，不是 App CPU/GPU 慢、也不是降频（GPU 固定 800MHz、A72 min 1008MHz，~43°C，load ~0.1–1）。
+- 设备合成层表（亮屏回桌面）：4 层全 DEVICE——`Wallpaper BBQ wrapper#69`、`QuickstepLauncher#225`、`StatusBar#70`、`Taskbar#95`；Transform 全 0；无 `go to GPU GLES` 回退原因；无 RGA 日志。静置约 3s 后 SurfaceFlinger 显示回到 `usesClientComposition=true`（疑 `RK_INVALID_REFRESH` 静态屏优化，未查）。早先曾出现 77 条 `too many rotate layers,go to GPU GLES at line=1964` 与 Wallpaper ROT_90（1963×1472 横向 crop→1536×2048），12-21 中午未复现；有旋转层场景时需重新验证。
+- 因此**不能把“设备合成已打开”当成卡顿已修复**，也不能贸然把 `policy=0` 当根因修复（它是绕过；优点实测 1% jank/60fps，代价是 GPU 负载/功耗/发热、视频 overlay 等需评估）。`vendor.hwc.compose_policy` 每次 prepare 用 `property_get` 读取，运行时可 `setprop` 切换：`<=0` 全 GPU；`1` 主屏 overlay/外接 GPU；`2` 外接 overlay/主屏 GPU；其它全 overlay。
+
+**下一步排查建议（给接手的 AI）**
+
+1. 先抓 trace：设备有 `/system/bin/atrace`、`/system/bin/perfetto`；抓 3~5s 滑动（`gfx view sched freq input wm`），对比 policy=6/0 下 SurfaceFlinger 主线程、`android.hardware.graphics.composer@2.1-service` 的 HWC binder 线程 / `worker` / `frame-worker` 阻塞点（`presentDisplay`、`FrameWorker::QueueFrame`、`QueueComposition`）。
+2. 重点怀疑（均在 `hardware/rockchip/hwcomposer/drmhwc/`）：
+   - `drmdisplaycompositor.cpp` `DRM_DISPLAY_COMPOSITOR_MAX_QUEUE_DEPTH=1`，`QueueComposition()`/`FrameWorker::QueueFrame()` 在队列满时 cond_wait；`ApplyFrame()` 串行 CommitFrame/swap/SignalCompositionDone。可实验调大队列深度等；
+   - `CommitFrame()`（~1270 行）对每个 plane `sync_wait(layer.acquire_fence, 1500)`：设备合成要等 4 个 app 层（各自是 App GPU 完成 fence），GPU 合成只有 1 个 client target 层且 SF 已等过；判断是否把 FrameWorker 串行化/延迟提交（根治方案可能是把 acquire fence 作为 DRM atomic IN_FENCE_FD，而非在 HWC 线程阻塞等，注意内核支持情况，勿直接删等待造成撕裂）；
+   - release fence 时序：`drmdisplaycomposition.cpp` 的 sw_sync timeline release fence 在下一帧 `ApplyFrame` 替换 `active_composition_` 时才 `SignalCompositionDone()`；配合 `NUM_FRAMEBUFFER_SURFACE_BUFFERS=3` 可能让 app 更晚拿到可用 buffer，导致吞吐降到 ~50fps；需量测 release fence 实际信号时间；
+   - 每帧 `hwc_prepare`/`hwc_set` 开销：`is_use_gles_comp()` 每帧多次 `property_get`、`SetLayers`/`Plan`/`DisableUnusedPlanes`/`UpdatePropertys`/`vop_bw_fd_` 写入、`drmModeAtomicCommit(...ALLOW_MODESET)`、HWC2On1Adapter validate/present 往返；
+   - VOP 多平面：4 平面全开（含 Wallpaper 缩放、Taskbar 可疑几何 1536×272→200×2048），对比隐藏 Taskbar/StatusBar/壁纸层或单层场景；查滑动时 dmesg 是否有 VOP 错误（此前偶见 `VOP0-win0-0 is invisible...`）。
+3. 已有调试开关：`setprop vendor.hwc.time 1` 会打印 `commit use time=%ld ms`（`hwc_debug.h` 的 `PRINT_TIME_START/END`，留意该日志由 `ALOGD_IF(1)` 直接输出）；`setprop vendor.hwc.fps 1` + `vendor.hwc.log 2` 打印 HWC fps；`vendor.hwc.msleep=<ms>` 可在 commit 前注入延时（排查用，勿发布）。`vendor.hwc.log` 全开很慢，性能测试时保持 0。
+4. 排除 `wifi_hotplug.sh` 周期 JVM 干扰：当前脚本（12-21 09:04 起为降低负载已从每 1s 改为健康时每 10s / 重试 3s）在有 NIC 时仍周期执行 `settings get global wifi_on` 与 `cmd wifi status`（均拉起 app_process/JVM）；可临时 `stop wifi_hotplug`（测完 `start wifi_hotplug`）对比，或长期改为事件驱动/更轻探测。
+5. 最终整包前必须补的验证：冷启动（无 bind mount）确认 `isSupportRkRga=1`、`/dev/rga` fd；用真正旋转层场景验证 RGA 预旋转（无 `too many rotate layers`/`rgaRotateScale error`/`Failed to prepare rga buffer`、方向颜色正常、性能不退化、关注 `RkRgaFlush` 开销）；`wifi_hotplug` 在最终包的 SELinux 域/冷启动/热插拔/用户关 WiFi 行为；回归相机/闪光灯/充电灯/手电筒/USB 拔插/Recovery；用户刷入最终包确认手感。
+
+**当前设备状态（2026-12-21 13:40）**：已刷 12-21 09:04 包，`ro.build.date=Mon Dec 21 09:01:32 CST 2026`、`user_rotation=1`、`vendor.hwc.compose_policy=6`、`vendor.hwc.log=0`；`/vendor/lib64/librga.so` 与 `/vendor/lib64/hw/hwcomposer.rk30board.so` 临时 bind 到 `/data/local/tmp/librga_vendor_new.so`（`46b6...`）与 `/data/local/tmp/hwc_new4.so`（`d684...`），文件标签分别为 `same_process_hal_file`/`vendor_file`，`/vendor` 仅 260M 且 100% 满，不能直接 cp；`reboot` 清除绑定恢复 09:04 原包二进制（HWC `20e2dbbd...`、librga `513b0c07...`）。`wifi_hotplug` 服务 running（root），SELinux Permissive，样本窗口无 `scontext=u:r:wifi_hotplug` 拒绝。本地 PC `C:\Users\Steven\AppData\Local\Temp\opencode\` 有 `hwc_new4.so`、`librga_vendor_new.so`、`ssh.py`/`push.py`/`pull.py`（含凭据，勿公开）与测试脚本；仓库内 `analysis/2026-12-21-perf/` 有原始数据与脚本。
+
+### 0.7 未实测 / 已知限制
 - **GPS**：未实测（4.4）。`/dev/ttyS3` 存在、GNSS 服务运行；需室外定位并看 `logcat -b all | grep -i gnss` 是否有 NMEA。
 - **USB 网卡 / 蓝牙**：RTL8188EU（0bda:8179）与 RTL8821CU（0bda:c820，WiFi+蓝牙）已支持并实测；支持热插拔/换卡。其它未验证的 USB 网卡型号见准出包 `docs/05-USB网卡与蓝牙支持.md`。
 - **耳机插入检测/自动切换**：未启用（4.2）。
@@ -104,13 +155,13 @@
 - **息屏渐暗闪烁**：面板上限，用户明确不修。
 - **`cm01-rk3399`**：不得破坏；新产品级配置只加在 `rk3399_t`。如果修改了共享文件，需要在提交说明和下一版验证中注明。
 
-### 0.7 给下一个 AI 的最短行动顺序
-1. 读第 0 节 + 8.38~8.41；服务器 `steven@<build-server>:2022`，密码 `<redacted>`，设备 `adb -s 2f57e3e5f9d2e06 root`。
-2. 最终固件 `/home/steven/update_final_1r1b-m10.img`（MD5 `9dba9540174406d94f1f8f9460a5e088`）；重出完整包直接运行 `/home/steven/build_full_firmware.sh`。
-3. **先用 RKDevTool 刷入 21:28 最终整包**（含新 boot/recovery/super）；刷前/刷后清除 `/mnt/scratch` 测试 overlay（或刷入新动态分区后删除 `/mnt/scratch/overlay` 并重启），确认 `mount | grep overlay` 无测试 overlay。
-4. 刷后验证：开机状态下 micro-USB 拔插后电脑自动重新识别；`wifi_hotplug` 进程 `ps -AZ` 为 `u:r:wifi_hotplug:s0` 且 `init.svc.wifi_hotplug=running`；插入/换卡 RTL8188EU/RTL8821CU 自动恢复 WiFi；相机/闪光灯/充电灯/Recovery 白线保持不变。
-5. 找用户逐项确认剩余体验项：相机内闪光拍照、录音、震动震感、关机充电动画/1% 图标、清数据首启中文/时区、断电池重接校准。
-6. 每次修复后：更新本文件（8.42+），重新全量打包并记录 MD5/大小/分区 MD5。
+### 0.8 给下一个 AI 的最短行动顺序
+1. 读 0.6 节 + `docs/11-性能卡顿排查交接.md` + 8.38~8.41；服务器 `steven@<build-server>:2022`，密码 `<redacted>`，设备 `adb -s 2f57e3e5f9d2e06 root`。
+2. 当前设备是 12-21 09:04 整包 + 临时 bind-mount 新 librga/HWC（重启清除）；**没有**包含性能修复的整包；服务器 `/home/steven/update_final_1r1b-m10.img` 也是 12-21 09:04 包（MD5 `4b6e33f57a063b92fea26faea1af4a9e`），12-20 21:28 发布版整包文件已被覆盖。
+3. 首要任务：按 0.6 节查清“设备合成（policy=6）为什么比 GPU 合成（policy=0）慢”，并修复/验证 Launcher 滑动流畅度；构建模块用 `m -j16 hwcomposer.rk30board` 与 `m -j16 librga.vendor`（不是 `librga`），全量重打用 `/home/steven/build_full_firmware.sh`。
+4. 修复后重新全量打包，记录新 MD5/大小/分区 MD5/模块 MD5，更新本文件、`docs/11`、`docs/02/06/08/09`、README/CHANGELOG、`firmware/` 校验与发布资料，并同步脱敏版 `docs/HANDOVER-1r1b-m10-Android13.md`（2 行头 + 3 处替换：服务器地址→`<build-server>`、密码→`<redacted>`、hostkey→`<ssh-hostkey>`）。
+5. 刷入最终包做冷启动验证：HWC/RGA、wifi_hotplug 域与热插拔、相机/闪光灯/充电灯/手电筒/USB 拔插/Recovery 回归；再由用户确认 UI 手感及 0.4 剩余体验项。
+6. 每次修复后更新本文件（8.42+）并重新全量打包记录校验值。
 
 ---
 
@@ -411,12 +462,12 @@ TC="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1"
 - 内核 `1r1b-m10.dts` 仍有 `/delete-property/ logo-memory-region;`，内核 drm-logo 不可用（U-Boot 已显示 logo 就无所谓；
   想在 kernel 阶段也显示 logo 需配回 logo-memory-region 并把 logo 打进 resource）。
 
-### 4.4 GPS（未实测；截至 2026-12-19 仍未实测，见 0.6）
+### 4.4 GPS（未实测；截至 2026-12-19 仍未实测，见 0.7）
 - `/dev/ttyS3` 存在，`android.hardware.gnss@1.0-service` 运行，`getagpsdata` 运行；
   `dumpsys location`：`enabled=true`、`gps provider` 存在、`last location=null`（室内无定位属正常）。
 - `ro.factory.hasGPS=0`；需室外实测定位，`logcat -b all | grep -i gnss` 看 HAL 是否收到 NMEA。
 
-### 4.5 USB 网卡/蓝牙（未实测，需要插硬件；截至 2026-12-19 仍未实测，见 0.6）
+### 4.5 USB 网卡/蓝牙（未实测，需要插硬件；截至 2026-12-19 仍未实测，见 0.7）
 - `/vendor/lib/modules/` 有 `8723cs/8822cs/8822es/8852be/aic8800_*/rtkm/bcmdhd/mali_kbase`，均在 `modules.load`；
 - 当前 `lsmod` 仅 `bcmdhd`（板载 WiFi/BT，BT rfkill 初始化日志正常：uart_rts=83, reset=9, wake=90, wake_host=4）。
 - 需插 USB 网卡 / 蓝牙设备后看 `lsmod`、`dmesg` 验证。
@@ -439,7 +490,7 @@ TC="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1"
 - 结论/建议：不是软件把充电关了。先用 **5V/2A 墙充**充到 >20% 再做功能测试；`dumpsys battery`/`/sys/class/power_supply/battery/capacity` 看是否在涨。
   想让 PC USB 也能边用边充，可把 `USB_TYPE_USB_CHARGER` 的 `INPUT_CUR450MA` 改成 `INPUT_CUR850MA`（未改，保持原厂行为）。
 
-### 4.8 开机 U-Boot logo 白线（未完全修复；boot_fix3 起加 `pwm_bl.quiescent=1` 缓解，最终效果待肉眼确认，见 0.4/0.6；详见 `白线问题记录.md`）
+### 4.8 开机 U-Boot logo 白线（未完全修复；boot_fix3 起加 `pwm_bl.quiescent=1` 缓解，最终效果待肉眼确认，见 0.4/0.7；详见 `白线问题记录.md`）
 - 现象：开机 U-Boot logo 阶段闪一条横向细白线（左右贯穿，每次一条，位置随机上/下），进入安卓后无。
 - 结论（多轮排查后）：
   - **白线在 U-Boot 的双通道 DSI（8-lane）首帧阶段**，与内核无关。试过 0x29 时机、black-first、背光时序、
@@ -841,7 +892,7 @@ eset-gpios 保持 GPIO_ACTIVE_HIGH。
 
 
 ### 8.19 交付状态整理与闪光灯逆向结论（2026-12-19）
-> **完整交接总览见第 0 节（0.1–0.7），接手 AI 先读第 0 节。** 本节只记录本轮最后进展。
+> **完整交接总览见第 0 节（0.1–0.8），接手 AI 先读第 0 节（最新 12-21 性能进展在 0.6）。** 本节只记录本轮最后进展。
 
 #### 最新固件与设备实测
 - 服务器最终完整包：`/home/steven/update_final_1r1b-m10.img`

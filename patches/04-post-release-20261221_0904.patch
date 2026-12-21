@@ -1,0 +1,152 @@
+--- a/device/rockchip/rk3399/rk3399_t/wifi_hotplug.sh
++++ b/device/rockchip/rk3399/rk3399_t/wifi_hotplug.sh
+@@ -3,10 +3,18 @@
+ # Loads the driver matching the currently attached Realtek USB NIC and
+ # re-enables WiFi after an adapter is (re)inserted when the system WiFi
+ # setting (global wifi_on) is enabled. User-initiated WiFi off is respected.
++#
++# Keep the cost low: "settings get" / "cmd wifi status" each start a JVM,
++# so they are only run when the NIC changes or every PROBE_IDLE seconds
++# instead of on every polling cycle.
+ PATH=/vendor/bin:/system/bin:/system/xbin:/sbin:/bin
+ 
+ MODDIR=/vendor/lib/modules
+ TAG=wifi_hotplug
++PROBE_IDLE=10      # seconds between framework probes when WiFi is healthy
++PROBE_RETRY=3      # seconds between probes while re-enabling WiFi
++POLL_NIC=1         # seconds between USB scans while a Realtek NIC is present
++POLL_NO_NIC=2      # seconds between USB scans while no NIC is present
+ 
+ log_msg() {
+     log -t "$TAG" "$*" 2>/dev/null
+@@ -15,8 +23,10 @@
+ detect_chip() {
+     for d in /sys/bus/usb/devices/*; do
+         [ -f "$d/idVendor" ] || continue
+-        vid=$(cat "$d/idVendor" 2>/dev/null)
+-        pid=$(cat "$d/idProduct" 2>/dev/null)
++        vid=""
++        pid=""
++        read -r vid < "$d/idVendor" 2>/dev/null
++        read -r pid < "$d/idProduct" 2>/dev/null
+         case "$vid:$pid" in
+             0bda:8179|0bda:0179)
+                 echo RTL8188EU
+@@ -31,13 +41,20 @@
+     return 1
+ }
+ 
++module_loaded() {
++    while read -r name _; do
++        [ "$name" = "$1" ] && return 0
++    done < /proc/modules
++    return 1
++}
++
+ load_driver() {
+     case "$1" in
+         RTL8188EU) mod=8188eu; ko=8188eu.ko ;;
+         RTL8821CU) mod=8821cu; ko=8821cu.ko ;;
+         *) return 1 ;;
+     esac
+-    if ! grep -q "^$mod " /proc/modules 2>/dev/null; then
++    if ! module_loaded "$mod"; then
+         if [ -f "$MODDIR/$ko" ]; then
+             log_msg "loading $ko"
+             insmod "$MODDIR/$ko"
+@@ -47,22 +64,21 @@
+ 
+ log_msg "service started"
+ last_chip=""
+-cycle=0
+-next_try=0
++next_probe=0
+ last_log=0
+ 
+ while true; do
+-    cycle=$((cycle + 1))
++    now=$(date +%s)
+     chip=$(detect_chip)
+     if [ -n "$chip" ]; then
+         if [ "$chip" != "$last_chip" ]; then
+             log_msg "detected $chip"
+             last_chip="$chip"
+-            next_try=0
++            next_probe=0
+             last_log=0
+         fi
+         load_driver "$chip"
+-        if [ -e /sys/class/net/wlan0 ]; then
++        if [ -e /sys/class/net/wlan0 ] && [ "$now" -ge "$next_probe" ]; then
+             # global wifi_on is 0 only after a user/framework toggle off;
+             # a driver/interface loss disables the stack but leaves wifi_on=1.
+             wifi_on=$(settings get global wifi_on 2>/dev/null)
+@@ -70,35 +86,36 @@
+                 status=$(cmd wifi status 2>/dev/null)
+                 case "$status" in
+                     *"Wifi is enabled"*"ClientModeManager"*|*"ClientModeManager"*"Wifi is enabled"*)
+-                        next_try=0
++                        next_probe=$((now + PROBE_IDLE))
+                         last_log=0
+                         ;;
+                     *)
+-                        if [ "$cycle" -ge "$next_try" ]; then
+-                            if [ "$last_log" = "0" ] || [ $((cycle - last_log)) -ge 30 ]; then
+-                                log_msg "enabling wifi for $chip"
+-                                last_log=$cycle
+-                            fi
+-                            case "$status" in
+-                                *"Wifi is enabled"*)
+-                                    svc wifi disable
+-                                    sleep 1
+-                                    ;;
+-                            esac
+-                            svc wifi enable
+-                            next_try=$((cycle + 4))
++                        case "$status" in
++                            *"Wifi is enabled"*)
++                                svc wifi disable
++                                sleep 1
++                                ;;
++                        esac
++                        if [ "$last_log" = "0" ] || [ $((now - last_log)) -ge 30 ]; then
++                            log_msg "enabling wifi for $chip"
++                            last_log=$now
+                         fi
++                        svc wifi enable
++                        next_probe=$((now + PROBE_RETRY))
+                         ;;
+                 esac
++            else
++                next_probe=$((now + PROBE_IDLE))
+             fi
+         fi
++        sleep "$POLL_NIC"
+     else
+         if [ -n "$last_chip" ]; then
+             log_msg "removed $last_chip"
+             last_chip=""
+-            next_try=0
++            next_probe=0
+             last_log=0
+         fi
++        sleep "$POLL_NO_NIC"
+     fi
+-    sleep 1
+ done
+--- a/device/rockchip/rk3399/sepolicy_vendor/wifi_hotplug.te
++++ b/device/rockchip/rk3399/sepolicy_vendor/wifi_hotplug.te
+@@ -2,4 +2,13 @@
+ type wifi_hotplug_exec, exec_type, vendor_file_type, file_type;
+ 
+ permissive wifi_hotplug;
++
+ init_daemon_domain(wifi_hotplug)
++
++# Polling /sys/bus/usb/devices and running toybox helpers is expected; keep
++# these harmless denials out of the audit log (the daemon polls once per
++# second, so permissive logging alone used to flood logd/kmsg forever).
++dontaudit wifi_hotplug sysfs:dir { getattr open read search };
++dontaudit wifi_hotplug sysfs:file { getattr open read };
++dontaudit wifi_hotplug vendor_toolbox_exec:file { execute execute_no_trans getattr open read map };
++dontaudit wifi_hotplug vendor_shell_exec:file { execute getattr open read map };
